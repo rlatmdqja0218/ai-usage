@@ -169,6 +169,14 @@ func shortReset(_ d: Date?) -> String {
     guard let d else { return "" }
     return Calendar.current.isDateInToday(d) ? shortTime.string(from: d) : shortDay.string(from: d)
 }
+/// 5시간 창: 날짜 대신 초기화되는 시각. 오늘이면 "오후 4:52", 내일이면 "내일 오전 1:30"
+func resetClock(_ d: Date?) -> String {
+    guard let d else { return "" }
+    let c = Calendar.current
+    if c.isDateInToday(d) { return shortTime.string(from: d) }
+    if c.isDateInTomorrow(d) { return "내일 " + shortTime.string(from: d) }
+    return shortReset(d)
+}
 
 // MARK: - 위젯
 
@@ -383,7 +391,7 @@ final class Widget: NSView {
                     text(str, f, c, ccx - w / 2, y + dy, maxW: w + 1, alpha: a)
                 }
                 if ok, let w5 {
-                    centered("\(caption(w5)) · \(shortReset(w5.reset))", fCap, .secondaryLabelColor, l1)
+                    centered("\(caption(w5)) · \(resetClock(w5.reset))", fCap, .secondaryLabelColor, l1)
                 }
                 if ok, let wk {
                     // 주간: 값은 라벨 색, 초기화 날짜는 흐리게
