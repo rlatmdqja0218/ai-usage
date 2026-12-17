@@ -448,6 +448,11 @@ final class Controller: NSObject, NSMenuDelegate {
         card.needsDisplay = true
         let ci = NSMenuItem(); ci.view = card; m.addItem(ci)
         m.addItem(.separator())
+        if noCLI {   // 값을 가져올 CodexBar가 없을 때: 설치 페이지로 바로 가는 항목을 맨 위에
+            m.addItem(item("CodexBar 설치하기…", #selector(installCodexBar)))
+            let note = NSMenuItem(title: "설치하고 이 메뉴를 다시 열면 바로 보여요", action: nil, keyEquivalent: ""); note.isEnabled = false; m.addItem(note)
+            m.addItem(.separator())
+        }
         m.addItem(item(busy ? "새로 확인하는 중…" : "지금 새로고침", #selector(doRefresh), key: "r"))
         m.addItem(.separator())
         // 표시할 서비스: 하나만 쓰는 사람도 있으니 각각 켜고 끔. 마지막 하나는 끌 수 없음(아이콘이 비지 않게)
@@ -474,6 +479,9 @@ final class Controller: NSObject, NSMenuDelegate {
     func menuDidClose(_ m: NSMenu) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { malloc_zone_pressure_relief(nil, 0) }
     }
+    // 메뉴를 열 때 CodexBar가 없던 상태면 다시 찾아봄 (설치 직후 바로 보이게)
+    func menuWillOpen(_ m: NSMenu) { if noCLI { refresh() } }
+    @objc func installCodexBar() { NSWorkspace.shared.open(CODEXBAR_URL) }
     @objc func doRefresh() { refresh() }
     @objc func setLeft(_ s: NSMenuItem) { showLeft = s.tag == 1; dataChanged([:]) }
     @objc func toggleProv(_ s: NSMenuItem) {
@@ -509,8 +517,10 @@ func snapshot(_ out: String) {
         "codex": Usage(ok: true, plan: "Plus", wins: [Win(label: "5시간", used: 7, reset: now.addingTimeInterval(5000)), Win(label: "주간", used: 1, reset: now.addingTimeInterval(600000))]),
         "claude": Usage(ok: true, plan: "Pro", wins: [Win(label: "5시간", used: 92, reset: now.addingTimeInterval(9000)), Win(label: "주간", used: 21, reset: now.addingTimeInterval(300000))])]
     // 메뉴 안 카드 (밝은·어두운 메뉴) + 메뉴 막대 아이콘
-    DATA = ok; busy = false
-    for (n, (ap, bg)) in [(NSAppearance.Name.aqua, CGColor(srgbRed: 0.93, green: 0.93, blue: 0.94, alpha: 1)), (.darkAqua, CGColor(srgbRed: 0.17, green: 0.17, blue: 0.18, alpha: 1))].enumerated() {
+    let cases: [[String: Usage]] = [ok, ["codex": Usage(ok: false, err: "CodexBar가 필요해요"), "claude": Usage(ok: false, err: "CodexBar가 필요해요")]]
+    busy = false
+    for (n, (ap, bg, d)) in [(NSAppearance.Name.aqua, CGColor(srgbRed: 0.93, green: 0.93, blue: 0.94, alpha: 1), 0), (.darkAqua, CGColor(srgbRed: 0.17, green: 0.17, blue: 0.18, alpha: 1), 0), (.darkAqua, CGColor(srgbRed: 0.17, green: 0.17, blue: 0.18, alpha: 1), 1)].enumerated() {
+        DATA = cases[d]
         let v = Widget(); v.inMenu = true; v.t = 1; v.appearance = NSAppearance(named: ap)
         v.frame = NSRect(x: 0, y: 0, width: v.expW, height: v.expH - 8)
         let sc: CGFloat = 2, W = Int(v.bounds.width * sc), H = Int(v.bounds.height * sc)

@@ -70,6 +70,9 @@ func parse(_ data: Data, _ id: String) -> Usage {
 }
 
 var CLI: String?
+/// CodexBar가 없으면 메뉴에 설치 안내를 띄움
+var noCLI = false
+let CODEXBAR_URL = URL(string: "https://github.com/steipete/CodexBar/releases/latest")!
 func findCLI() -> String? {
     let fm = FileManager.default
     for p in ["/Applications/CodexBar.app/Contents/Helpers/CodexBarCLI", "/opt/homebrew/bin/codexbar", "/usr/local/bin/codexbar",
@@ -104,9 +107,11 @@ func refresh() {
                 res[p.id] = parse(d, p.id)
             }
         } else {
-            for p in PROVS where isOn(p.id) { res[p.id] = Usage(ok: false, err: "CodexBar가 없어요") }
+            for p in PROVS where isOn(p.id) { res[p.id] = Usage(ok: false, err: "CodexBar가 필요해요") }
         }
+        let missing = CLI == nil
         DispatchQueue.main.async {
+            noCLI = missing
             var before: [String: String] = [:]
             for p in PROVS { for (k, v) in valueStrings(p.id) { before[k] = v } }
             staleFail = false

@@ -21,16 +21,31 @@ Claude와 ChatGPT(Codex) 구독의 남은 사용 한도를 Mac 메뉴 막대에 
 ## 필요한 것
 
 - macOS 14 이상 (Apple 실리콘·Intel 모두)
-- [CodexBar](https://github.com/steipete/CodexBar): 한도 값을 이 앱이 CodexBar의 명령줄 도구로 읽어 와요. `/Applications`에 설치해 주세요.
+- [CodexBar](https://github.com/steipete/CodexBar): 한도 값을 이 앱이 CodexBar의 명령줄 도구로 읽어 와요. 아래 한 줄 설치를 쓰면 함께 설치돼요.
 - 쓰는 서비스(Claude, Codex)에 로그인되어 있어야 해요. 하나만 쓴다면 그것만 로그인하고 나머지는 메뉴에서 끄면 돼요. Gemini는 CodexBar에서 Gemini CLI로 로그인되어 있으면 자동으로 함께 보여요.
 
 ## 설치
 
-1. [Releases](../../releases/latest)에서 `AI-Limit-Notch.zip`을 받아 압축을 풀어요.
-2. `AI 한도.app`을 `응용 프로그램` 폴더로 옮겨요.
-3. 처음 열 때: 이 앱은 Apple 공증을 받지 않아서 "확인되지 않은 개발자" 경고가 떠요.
-   - 경고 창에서 **완료**를 누르세요.
-   - 그다음 **시스템 설정 → 개인정보 보호 및 보안**으로 가서 아래쪽에 뜨는 **그래도 열기**를 누르세요.
+터미널에 한 줄만 붙여 넣으면 돼요. CodexBar가 없으면 함께 설치하고, 앱을 실행까지 해요.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/rlatmdqja0218/ai-limit-notch/main/install.sh | bash
+```
+
+- 관리자 암호는 묻지 않아요.
+- CodexBar는 공식 GitHub 릴리스에서 받고, 체크섬과 개발자 서명을 확인한 뒤에만 설치해요.
+- 이미 설치되어 있으면 최신 버전으로 바꿔 넣어요. 업데이트할 때도 같은 줄을 쓰면 돼요.
+- 스크립트가 하는 일은 [install.sh](install.sh)에서 볼 수 있어요.
+
+### AI 비서에게 설치를 맡길 때
+
+이 저장소 링크를 주고 "설치해 줘"라고 하면, 위 한 줄을 실행하면 돼요. 설치가 끝나면 메뉴 막대 오른쪽, 와이파이 왼쪽에 링이 떠요. 값은 30초쯤 뒤에 들어와요.
+
+### 직접 받아서 설치하기
+
+1. [Releases](../../releases/latest)에서 `AI-Limit-Notch.zip`을 받아 압축을 풀고, `AI 한도.app`을 `응용 프로그램` 폴더로 옮겨요.
+2. [CodexBar](https://github.com/steipete/CodexBar/releases/latest)도 받아 `응용 프로그램` 폴더에 넣어요. 없으면 링을 눌렀을 때 메뉴에 **CodexBar 설치하기…**가 떠요.
+3. 처음 열 때 "확인되지 않은 개발자" 경고가 뜨면 **완료**를 누르고, **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 눌러요. 이 앱은 Apple 공증을 받지 않아서 그래요.
 
 ## 가볍게 만든 부분
 
