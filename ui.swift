@@ -100,7 +100,30 @@ let TRANS_DUR = 0.35
 /// 아래가 열린 원 하나 (아이폰 상태 막대처럼): 호 = 5시간, 열린 틈의 점 4개 = 주간(점 하나 25%).
 /// 호와 점은 왼쪽에서 오른쪽으로 참. 값이 하나뿐이면 점은 그리지 않음.
 let GAP_HALF: CGFloat = .pi * 50 / 180
-func ring(_ ctx: CGContext, _ pal: Pal, cx: CGFloat, cy: CGFloat, size: CGFloat, main: Double?, dots: Double?, logo: CGImage?, dim: Bool, tint: Bool = true) {
+
+/// 시동 모션 (자동차 계기판이 시동 걸릴 때처럼). el = 시작부터 지난 초
+/// 1) 위의 호가 0%에서 지금 값까지 '지이잉' 차오름: 천천히 출발해 가속하고, 끝에서 아주 부드럽게 멈춤
+/// 2) 이어서 아래 점이 하나씩 '띡 띡 띡 띡' 켜짐: 점 하나가 짧게(0.15초) 밝아지며 켜짐
+/// 서비스마다 조금씩 늦게 출발. 반환: (호 비율 0~1, 점 단계 0~4: 2.5 = 둘은 켜졌고 셋째가 반쯤 밝아지는 중)
+let ARC_DUR = 1.5, DOT_GAP = 0.2, DOT_FADE = 0.15, SWEEP_STAGGER = 0.2
+func sweepTotal(_ n: Int) -> Double { ARC_DUR + 3 * DOT_GAP + DOT_FADE + SWEEP_STAGGER * Double(max(0, n - 1)) }
+func sweep(_ el: Double, _ i: Int) -> (arc: Double, dots: Double) {
+    let e = el - SWEEP_STAGGER * Double(i)
+    if e <= 0 { return (0, 0) }
+    if e >= ARC_DUR + 3 * DOT_GAP + DOT_FADE { return (1, 4) }
+    // 부드러운 출발·도착: smoothstep과 감속형을 섞어 출발은 살짝 부드럽게, 끝은 길게 감속
+    let k = min(1, e / ARC_DUR)
+    let smooth = k * k * (3 - 2 * k)                    // smoothstep: 양 끝이 부드러움
+    let out = 1 - pow(1 - k, 3)                          // 감속형
+    let a = smooth * 0.4 + out * 0.6                     // 출발은 살짝 부드럽게, 끝은 길게 감속
+    var dots = 0.0
+    if e > ARC_DUR {
+        for d in 0..<4 { dots += min(1, max(0, (e - ARC_DUR - Double(d) * DOT_GAP) / DOT_FADE)) }
+    }
+    return (a, dots)
+}
+var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+func ring(_ ctx: CGContext, _ pal: Pal, cx: CGFloat, cy: CGFloat, size: CGFloat, main: Double?, dots: Double?, logo: CGImage?, dim: Bool, tint: Bool = true, dotLevel: Double = 4) {
     let lw = max(2, size * 0.1), r = size / 2 - lw / 2, c = CGPoint(x: cx, y: cy)
     let a0 = CGFloat.pi / 2 + GAP_HALF, span = 2 * CGFloat.pi - 2 * GAP_HALF
     ctx.setLineWidth(lw); ctx.setLineCap(.round)
@@ -115,8 +138,14 @@ func ring(_ ctx: CGContext, _ pal: Pal, cx: CGFloat, cy: CGFloat, size: CGFloat,
         for i in 0..<4 {
             let ang = CGFloat.pi / 2 + GAP_HALF * (0.6 - 0.4 * CGFloat(i))
             let p = CGPoint(x: cx + cos(ang) * r, y: cy + sin(ang) * r)
-            ctx.setFillColor(i < n ? pal.label : pal.track)
-            ctx.fillEllipse(in: CGRect(x: p.x - dr, y: p.y - dr, width: dr * 2, height: dr * 2))
+            let rc = CGRect(x: p.x - dr, y: p.y - dr, width: dr * 2, height: dr * 2)
+            ctx.setFillColor(pal.track); ctx.fillEllipse(in: rc)
+            let on = i < n ? min(1, max(0, dotLevel - Double(i))) : 0   // 켜지는 중인 점은 잠깐 밝아지며 켜짐
+            if on > 0 {
+                ctx.saveGState(); ctx.setAlpha(CGFloat(on))
+                ctx.setFillColor(pal.label); ctx.fillEllipse(in: rc)
+                ctx.restoreGState()
+            }
         }
     }
     if let logo {
@@ -147,6 +176,7 @@ enum Hit: Equatable { case none, refresh, gear, row(Int), header }
 
 final class Widget: NSView {
     var t: CGFloat = 0            // 0 = 접힘, 1 = 펼침
+    var gauge: Double = .infinity // 시동 모션이 시작된 뒤 지난 초 (무한 = 끝)
     var inMenu = false            // 메뉴 막대형: 메뉴 안 카드로 그림 (검은 바탕·버튼 없음, 메뉴 색을 따름)
     var hover = Hit.none, pressed = Hit.none
     var spin: CGFloat = 0
@@ -304,10 +334,12 @@ final class Widget: NSView {
             let u = DATA[p.id], ok = u?.ok == true
             let w5 = ok ? u!.wins.first : nil, wk = ok ? weekly(u!) : nil
             let ccx = colCX(i)
-            let s = pctText(p)
+            let f = sweep(gauge, i)
+            // 차오르는 동안은 큰 숫자도 0%부터 함께 올라감
+            let s = f.arc < 1 && w5 != nil ? "\(Int((disp(w5!.used) * f.arc).rounded()))%" : pctText(p)
 
             ring(ctx, pal, cx: lerp(cx + 12, ccx, t), cy: lerp(BAR_H / 2, ringCY, t), size: lerp(24, RING_E, t),
-                 main: w5.map { disp($0.used) }, dots: wk.map { disp($0.used) }, logo: LOGOS[p.id], dim: !ok)
+                 main: w5.map { disp($0.used) * f.arc }, dots: wk.map { disp($0.used) }, logo: LOGOS[p.id], dim: !ok, dotLevel: f.dots)
 
             let low = w5.map(isLow) ?? false
             let fsz = lerp(13, 22, t).rounded()   // 정수 크기만: 움직이는 동안 글꼴이 수십 개 만들어져 메모리가 늘지 않게
@@ -380,6 +412,7 @@ final class Controller: NSObject, NSMenuDelegate {
     let statusItem: NSStatusItem
     let card: Widget = { let w = Widget(); w.inMenu = true; w.t = 1; return w }()
     var refreshTimer: Timer?
+    var barGauge: Double = .infinity, introDone = false, anim: Timer?, animStart: CFTimeInterval = 0, animBar = false
     let MB_POS = 290   // 처음 켤 때 자리: 오른쪽 끝에서 잰 거리 (와이파이 바로 왼쪽). 그 뒤엔 ⌘ 끌기로 옮긴 자리를 시스템이 기억
 
     override init() {
@@ -399,7 +432,34 @@ final class Controller: NSObject, NSMenuDelegate {
     }
 
     func kick() { card.needsDisplay = true }
-    func dataChanged(_ before: [String: String]) { updateStatusItem(); card.needsDisplay = true }
+    func dataChanged(_ before: [String: String]) {
+        // 처음 값이 들어오면 메뉴 막대 링에 시동 모션 (그 전엔 빈 링만 보임)
+        if !introDone, visible().contains(where: { DATA[$0.id]?.ok == true }) { introDone = true; startSweep(bar: true) }
+        updateStatusItem(); card.needsDisplay = true
+    }
+
+    /// 시동 모션 시작. bar = 메뉴 막대 링도 함께. 메뉴가 열려 있는 동안에도 돌도록 .common 모드에 붙임
+    func startSweep(bar: Bool) {
+        if reduceMotion { barGauge = .infinity; card.gauge = .infinity; return }   // 동작 줄이기: 바로 최종 값
+        animBar = bar
+        if bar { barGauge = 0 }
+        card.gauge = 0
+        animStart = CACurrentMediaTime()
+        anim?.invalidate()
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(t, forMode: .common)
+        anim = t
+    }
+    func tick() {
+        let el = CACurrentMediaTime() - animStart, done = el >= sweepTotal(visible().count)
+        card.gauge = done ? .infinity : el
+        if card.window != nil { card.needsDisplay = true }   // 메뉴가 닫혀 있으면 카드는 그리지 않음
+        if animBar { barGauge = card.gauge; updateStatusItem() }
+        if done {
+            anim?.invalidate(); anim = nil; animBar = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { malloc_zone_pressure_relief(nil, 0) }
+        }
+    }
 
     /// 아이콘: 링만. 원 = 5시간 남은 양, 아래 점 4개 = 주간 남은 양.
     /// 값이 바뀔 때 한 번만 비트맵으로 그려 둠. 템플릿 그림이라 메뉴 막대 색(밝음·어두움)을 시스템이 맞춰 줌
@@ -414,19 +474,22 @@ final class Controller: NSObject, NSMenuDelegate {
         let pal = Pal(label: CGColor(gray: 0, alpha: 1), secondary: CGColor(gray: 0, alpha: 0.6), track: CGColor(gray: 0, alpha: 0.25),
                       fill: .clear, press: .clear, separator: .clear)
         var x: CGFloat = 0
-        for p in items {
+        for (i, p) in items.enumerated() {
             let u = DATA[p.id], ok = u?.ok == true
             let w5 = ok ? u!.wins.first : nil, wk = ok ? weekly(u!) : nil
-            ring(ctx, pal, cx: x + ring_ / 2, cy: H / 2, size: ring_, main: w5.map { disp($0.used) }, dots: wk.map { disp($0.used) },
-                 logo: LOGOS[p.id], dim: !ok, tint: false)
+            let f = sweep(barGauge, i)
+            ring(ctx, pal, cx: x + ring_ / 2, cy: H / 2, size: ring_, main: w5.map { disp($0.used) * f.arc }, dots: wk.map { disp($0.used) },
+                 logo: LOGOS[p.id], dim: !ok, tint: false, dotLevel: f.dots)
             x += ring_ + between
         }
         guard let cg = ctx.makeImage() else { return }
         let img = NSImage(cgImage: cg, size: NSSize(width: W, height: H))
         img.isTemplate = true
         b.image = img
-        b.setAccessibilityLabel(card.accessibilityLabel())   // 숫자는 화면엔 없지만 VoiceOver는 읽어 줌
-        b.toolTip = card.accessibilityLabel()
+        if barGauge.isFinite { return }   // 모션 중에는 그림만 바꿈 (말풍선·읽기 글은 끝난 뒤 한 번)
+        let label = card.accessibilityLabel()
+        b.setAccessibilityLabel(label)   // 숫자는 화면엔 없지만 VoiceOver는 읽어 줌
+        b.toolTip = label
     }
 
     func schedule() {
@@ -441,6 +504,7 @@ final class Controller: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
+        if !reduceMotion && !animBar { card.gauge = 0 }   // 메뉴가 뜨는 첫 장면부터 빈 링으로
         func item(_ t: String, _ sel: Selector, _ on: Bool = false, tag: Int = 0, key: String = "") -> NSMenuItem {
             let i = NSMenuItem(title: t, action: sel, keyEquivalent: key); i.target = self; i.state = on ? .on : .off; i.tag = tag; return i
         }
@@ -480,7 +544,10 @@ final class Controller: NSObject, NSMenuDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { malloc_zone_pressure_relief(nil, 0) }
     }
     // 메뉴를 열 때 CodexBar가 없던 상태면 다시 찾아봄 (설치 직후 바로 보이게)
-    func menuWillOpen(_ m: NSMenu) { if noCLI { refresh() } }
+    func menuWillOpen(_ m: NSMenu) {
+        if noCLI { refresh() }
+        if !animBar { startSweep(bar: false) }   // 메뉴를 열 때마다 카드 링도 0%에서 차오름
+    }
     @objc func installCodexBar() { NSWorkspace.shared.open(CODEXBAR_URL) }
     @objc func doRefresh() { refresh() }
     @objc func setLeft(_ s: NSMenuItem) { showLeft = s.tag == 1; dataChanged([:]) }
