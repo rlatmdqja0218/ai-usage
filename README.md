@@ -1,6 +1,13 @@
 # 사용량
 
-Claude와 ChatGPT(Codex) 구독의 남은 사용 한도를 Mac 메뉴 막대에 링으로 보여 주는 작은 앱이에요. 와이파이·배터리 왼쪽에 다른 메뉴 막대 아이콘처럼 떠요. Dock에는 뜨지 않아요.
+Claude와 ChatGPT(Codex) 구독의 남은 사용 한도를 링으로 보여 주는 작은 앱이에요. **Mac**과 **Windows**판이 따로 있어요.
+
+| | 설치 | 릴리스 |
+|---|---|---|
+| Mac | [아래 설치](#설치) (`install.sh`) | `v1.x` |
+| Windows | [Windows](#windows) (`install.ps1`) | `windows-v1.x` |
+
+Mac판은 메뉴 막대에 링으로 떠요. 와이파이·배터리 왼쪽에 다른 메뉴 막대 아이콘처럼 떠요. Dock에는 뜨지 않아요.
 
 <p align="center">
   <img src="docs/card-light.png" width="340" alt="메뉴를 열었을 때의 카드(밝은 모드): 서비스마다 링, 큰 숫자, 5시간·주간 한도와 초기화 시각">
@@ -48,6 +55,24 @@ curl -fsSL https://raw.githubusercontent.com/rlatmdqja0218/ai-usage/main/install
 2. [CodexBar](https://github.com/steipete/CodexBar/releases/latest)도 받아 `응용 프로그램` 폴더에 넣어요. 없으면 링을 눌렀을 때 메뉴에 **CodexBar 설치하기…**가 떠요.
 3. 처음 열 때 "확인되지 않은 개발자" 경고가 뜨면 **완료**를 누르고, **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 눌러요. 이 앱은 Apple 공증을 받지 않아서 그래요.
 
+## Windows
+
+Windows 10(1607 이상)·11에서도 돌아가요. 작업 표시줄 오른쪽 알림 영역에 서비스마다 링 아이콘이 하나씩 떠요.
+
+PowerShell에 한 줄만 붙여 넣으면 돼요. 관리자 권한은 필요 없어요.
+
+```powershell
+irm https://raw.githubusercontent.com/rlatmdqja0218/ai-usage/main/install.ps1 | iex
+```
+
+- **CodexBar가 필요 없어요.** Claude Code(`claude`)나 Codex(`codex`)에 로그인해 두면, 그 로그인 정보로 사용량을 직접 읽어요. 토큰은 읽기만 하고 바꾸지 않아요.
+- **왼쪽 클릭**: 사용량 카드, **오른쪽 클릭**: 설정 메뉴(표시할 서비스, 남은 %/사용한 %, 새로고침 간격, 로그인 시 자동 실행, 종료).
+- Windows 11은 새 아이콘을 숨은 아이콘(^) 안에 넣어 둬요. 작업 표시줄로 끌어내면 항상 보여요.
+- 값이 안 나오고 "한 번 열면 다시 보여요"라고 뜨면, 로그인이 만료된 거예요. `claude`나 `codex`를 한 번 실행하면 돼요.
+- 설치 위치: `%LOCALAPPDATA%\Programs\ai-usage\ai-usage.exe`. 지우려면 메뉴에서 종료한 뒤 그 폴더를 지우면 돼요.
+- 서명되지 않은 앱이라 백신이 처음에 확인을 요청할 수 있어요.
+- 직접 받으려면 [Releases](../../releases)에서 `windows-v`로 시작하는 버전의 `ai-usage-windows-x64.exe`(ARM PC는 `-arm64.exe`)를 받아 실행하면 돼요.
+
 ## 가볍게 만든 부분
 
 - AppKit과 CoreGraphics만 써요. SwiftUI, 웹뷰, 외부 라이브러리는 없어요.
@@ -63,6 +88,8 @@ Xcode 명령줄 도구가 있으면 돼요.
 ```
 
 `build/사용량.app`이 만들어져요.
+
+Windows판은 Go만 있으면 어느 OS에서나 빌드돼요: `windows/build.sh` → `build/ai-usage-windows-x64.exe`, `-arm64.exe`.
 
 ## 참고
 
