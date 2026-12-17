@@ -103,7 +103,7 @@ let TRANS_DUR = 0.35
 /// 아래가 열린 원 하나 (아이폰 상태 막대처럼): 호 = 5시간, 열린 틈의 점 4개 = 주간(점 하나 25%).
 /// 호와 점은 왼쪽에서 오른쪽으로 참. 값이 하나뿐이면 점은 그리지 않음.
 let GAP_HALF: CGFloat = .pi * 50 / 180
-func ring(_ ctx: CGContext, _ pal: Pal, cx: CGFloat, cy: CGFloat, size: CGFloat, main: Double?, dots: Double?, logo: CGImage?, dim: Bool) {
+func ring(_ ctx: CGContext, _ pal: Pal, cx: CGFloat, cy: CGFloat, size: CGFloat, main: Double?, dots: Double?, logo: CGImage?, dim: Bool, tint: Bool = true) {
     let lw = max(2, size * 0.1), r = size / 2 - lw / 2, c = CGPoint(x: cx, y: cy)
     let a0 = CGFloat.pi / 2 + GAP_HALF, span = 2 * CGFloat.pi - 2 * GAP_HALF
     ctx.setLineWidth(lw); ctx.setLineCap(.round)
@@ -127,7 +127,12 @@ func ring(_ ctx: CGContext, _ pal: Pal, cx: CGFloat, cy: CGFloat, size: CGFloat,
         ctx.saveGState()
         ctx.translateBy(x: cx - s / 2, y: cy - size * 0.03 + s / 2); ctx.scaleBy(x: 1, y: -1)
         ctx.setAlpha(dim ? 0.4 : 1)
-        ctx.draw(logo, in: CGRect(x: 0, y: 0, width: s, height: s))
+        let rc = CGRect(x: 0, y: 0, width: s, height: s)
+        if !tint { ctx.draw(logo, in: rc); ctx.restoreGState(); return }   // 템플릿 그림: 모양(알파)만 쓰므로 칠할 필요 없음
+        ctx.beginTransparencyLayer(in: rc, auxiliaryInfo: nil)   // 로고 모양에 라벨 색을 입힘 (밝은 메뉴에서도 보이게)
+        ctx.draw(logo, in: rc)
+        ctx.setBlendMode(.sourceIn); ctx.setFillColor(pal.label); ctx.fill(rc)
+        ctx.endTransparencyLayer()
         ctx.restoreGState()
     }
 }
@@ -145,6 +150,7 @@ enum Hit: Equatable { case none, refresh, gear, row(Int), header }
 
 final class Widget: NSView {
     var t: CGFloat = 0            // 0 = 접힘, 1 = 펼침
+    var inMenu = false            // 메뉴 막대형: 메뉴 안 카드로 그림 (검은 바탕·버튼 없음, 메뉴 색을 따름)
     var hover = Hit.none, pressed = Hit.none
     var spin: CGFloat = 0
     override var isFlipped: Bool { true }
@@ -254,7 +260,7 @@ final class Widget: NSView {
         ctx.addLine(to: CGPoint(x: x1 - F, y: F))
         ctx.addQuadCurve(to: CGPoint(x: x1, y: 0), control: CGPoint(x: x1 - F, y: 0))
         ctx.closePath()
-        ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fillPath()
+        if inMenu { ctx.beginPath() } else { ctx.setFillColor(CGColor(gray: 0, alpha: 1)); ctx.fillPath() }
 
         // 새로 나타나는 내용: 접힌 모습이 거의 다 커진 뒤에, 살짝 올라오며 나타남
         let a = ((t - 0.6) / 0.4).clamped
@@ -269,7 +275,7 @@ final class Widget: NSView {
             let cy = BAR_H / 2
             symbol(icon, 10, .secondaryLabelColor, in: CGRect(x: L, y: cy - 7 + dy, width: 14, height: 14), alpha: a)
             text(msg, fCap, .secondaryLabelColor, L + 18, topFor(fCap, centerAt: cy) + dy, maxW: refreshRect.minX - L - 26, alpha: a)
-            for (hit, rc, name) in [(Hit.refresh, refreshRect, "arrow.clockwise"), (.gear, gearRect, "gearshape")] {
+            for (hit, rc, name) in (inMenu ? [] : [(Hit.refresh, refreshRect, "arrow.clockwise"), (.gear, gearRect, "gearshape")]) {
                 let on = hover == hit, down = pressed == hit && on
                 if on || down {
                     ctx.saveGState(); ctx.setAlpha(a)
@@ -424,6 +430,11 @@ final class Controller: NSObject, NSMenuDelegate {
     var outsideMonitor: Any?
     var refreshTimer: Timer?
     let menu = NSMenu()
+    // 표시 방식: 노치형(기본) · 메뉴 막대형(다른 메뉴 막대 아이콘처럼 옆에 뜸, 누르면 카드가 담긴 메뉴)
+    var menuBarMode: Bool { defaults.string(forKey: "displayMode") == "menubar" }
+    var statusItem: NSStatusItem?
+    let MB_POS = 290   // 오른쪽 끝에서 잰 자리: 와이파이 바로 왼쪽
+    let card: Widget = { let w = Widget(); w.inMenu = true; w.t = 1; return w }()
     var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     override init() {
@@ -451,14 +462,78 @@ final class Controller: NSObject, NSMenuDelegate {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(axChanged), name: NSNotification.Name("com.apple.accessibility.api"), object: nil)
         ws.addObserver(self, selector: #selector(appLaunched(_:)), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
         relayout()
-        panel.orderFrontRegardless()
         checkFullScreen()
         setupMissionControl()
+        applyMode()
         schedule()
         refresh()
     }
 
     var screen: NSScreen? { NSScreen.screens.first }
+
+    // MARK: 표시 방식
+    func applyMode() {
+        if menuBarMode {
+            if pinned { unpin() }
+            expanded = false; animating = false; view.t = 0
+            panel.orderOut(nil)
+            if statusItem == nil {
+                // 처음 켤 때만 와이파이·배터리 왼쪽에 자리 잡게 함 (그 뒤엔 ⌘ 끌기로 옮긴 자리를 시스템이 기억)
+                let posKey = "NSStatusItem Preferred Position AILimit"
+                if defaults.object(forKey: posKey) == nil { defaults.set(Double(MB_POS), forKey: posKey) }
+                let si = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                si.autosaveName = "AILimit"
+                si.menu = menu
+                statusItem = si
+            }
+            updateStatusItem()
+        } else {
+            if let si = statusItem { NSStatusBar.system.removeStatusItem(si); statusItem = nil }
+            relayout()
+            if !hiddenForFullScreen && !hiddenForMC { panel.alphaValue = 1; panel.orderFrontRegardless() }
+        }
+    }
+    @objc func setMode(_ s: NSMenuItem) {
+        defaults.set(s.tag == 1 ? "menubar" : "notch", forKey: "displayMode")
+        applyMode()
+    }
+    /// 메뉴 막대 아이콘: 링 + 남은 %를 서비스마다. 템플릿 그림이라 메뉴 막대 색(밝음·어두움)을 시스템이 맞춰 줌
+    func updateStatusItem() {
+        guard let b = statusItem?.button else { return }
+        let items = visible()
+        let ring_: CGFloat = 16, gap: CGFloat = 4, between: CGFloat = 10
+        let f = numFont(13, .semibold)
+        let texts = items.map { view.pctText($0) }
+        let w = items.indices.reduce(0) { $0 + ring_ + gap + width(texts[$1], f) } + CGFloat(max(0, items.count - 1)) * between
+        // 그림은 값이 바뀔 때 한 번만 비트맵으로 그려 둠 (메뉴 막대가 다시 그릴 때마다 새로 그리지 않게)
+        let sc: CGFloat = 2, W = max(ring_, w).rounded(.up), H: CGFloat = 22
+        guard let ctx = CGContext(data: nil, width: Int(W * sc), height: Int(H * sc), bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        ctx.translateBy(x: 0, y: H * sc); ctx.scaleBy(x: sc, y: -sc)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
+        do {
+            let pal = Pal(label: CGColor(gray: 0, alpha: 1), secondary: CGColor(gray: 0, alpha: 0.6), track: CGColor(gray: 0, alpha: 0.25),
+                          fill: .clear, press: .clear, separator: .clear)
+            var x: CGFloat = 0
+            for (i, p) in items.enumerated() {
+                let u = DATA[p.id], ok = u?.ok == true
+                let w5 = ok ? u!.wins.first : nil, wk = ok ? weekly(u!) : nil
+                ring(ctx, pal, cx: x + ring_ / 2, cy: 11, size: ring_, main: w5.map { disp($0.used) }, dots: wk.map { disp($0.used) }, logo: LOGOS[p.id], dim: !ok, tint: false)
+                let low = w5.map(isLow) ?? false
+                let tf = low ? numFont(13, .heavy) : f
+                text(texts[i], tf, .black, x + ring_ + gap, topFor(tf, centerAt: 11), alpha: ok ? 1 : 0.5)
+                x += ring_ + gap + width(texts[i], f) + between
+            }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        guard let cg = ctx.makeImage() else { return }
+        let img = NSImage(cgImage: cg, size: NSSize(width: W, height: H))
+        img.isTemplate = true
+        b.image = img
+        b.setAccessibilityLabel(view.accessibilityLabel())
+        b.toolTip = "AI 사용 한도"
+    }
 
     // MARK: 미션 컨트롤(F3)
     // 시스템에 맡기면 창이 가운데로 줄어들며 사라짐. 손쉬운 사용 권한이 있으면 Dock이 알려 주는
@@ -502,7 +577,7 @@ final class Controller: NSObject, NSMenuDelegate {
         guard open != hiddenForMC else { return }
         hiddenForMC = open
         if open { if pinned { unpin() } else { set(false) } }
-        guard !hiddenForFullScreen, let s = screen else { return }
+        guard !hiddenForFullScreen, !menuBarMode, let s = screen else { return }
         let rest = panel.frame
         let lift: CGFloat = reduceMotion ? 0 : 10           // 동작 줄이기: 움직임 없이 흐려지기만
         var up = rest; up.origin.y = s.frame.maxY - rest.height + lift
@@ -553,7 +628,7 @@ final class Controller: NSObject, NSMenuDelegate {
             if pinned { unpin() } else { set(false) }
             panel.orderOut(nil)
         } else {
-            relayout(); panel.orderFrontRegardless()
+            if !menuBarMode { relayout(); panel.orderFrontRegardless() }
         }
     }
 
@@ -577,7 +652,7 @@ final class Controller: NSObject, NSMenuDelegate {
 
     // 가리키기: 지나가다 스치는 것과 구분하려고 아주 짧게 기다렸다 펼침. 벗어나면 잠깐 여유를 두고 닫음
     func hover(_ inside: Bool) {
-        if pinned { return }
+        if pinned || menuBarMode { return }
         if inside {
             collapseWork?.cancel()
             guard !expanded else { return }
@@ -625,6 +700,7 @@ final class Controller: NSObject, NSMenuDelegate {
         let now = CACurrentMediaTime()
         for p in PROVS { for (k, v) in valueStrings(p.id) { if let old = before[k], old != v, !reduceMotion { trans[k] = (old, now) } } }
         relayout(); kick()
+        if menuBarMode { updateStatusItem(); card.needsDisplay = true }
     }
 
     // 움직일 것이 있을 때만 화면을 다시 그림. 가만히 있을 때는 아무 일도 하지 않음
@@ -675,6 +751,12 @@ final class Controller: NSObject, NSMenuDelegate {
         func item(_ t: String, _ sel: Selector, _ on: Bool = false, tag: Int = 0, key: String = "") -> NSMenuItem {
             let i = NSMenuItem(title: t, action: sel, keyEquivalent: key); i.target = self; i.state = on ? .on : .off; i.tag = tag; return i
         }
+        if menuBarMode && m === menu && statusItem != nil {
+            card.frame = NSRect(x: 0, y: 0, width: card.expW, height: card.expH - 8)
+            card.needsDisplay = true
+            let ci = NSMenuItem(); ci.view = card; m.addItem(ci)
+            m.addItem(.separator())
+        }
         m.addItem(item(busy ? "새로 확인하는 중…" : "지금 새로고침", #selector(doRefresh), key: "r"))
         m.addItem(.separator())
         let show = NSMenuItem(title: "숫자 표시", action: nil, keyEquivalent: ""); show.isEnabled = false; m.addItem(show)
@@ -688,15 +770,25 @@ final class Controller: NSObject, NSMenuDelegate {
         wsub.addItem(item("넓게 (+4pt)", #selector(adjustW), tag: 4))
         wsub.addItem(item("좁게 (−4pt)", #selector(adjustW), tag: -4))
         wsub.addItem(item("기본값(200pt)으로", #selector(adjustW), defaults.integer(forKey: "bodyAdjust") == 0, tag: 0))
-        let wi = NSMenuItem(title: "노치 너비", action: nil, keyEquivalent: ""); wi.submenu = wsub; m.addItem(wi)
+        let msub = NSMenu()
+        msub.addItem(item("노치", #selector(setMode), !menuBarMode, tag: 0))
+        msub.addItem(item("메뉴 막대", #selector(setMode), menuBarMode, tag: 1))
+        let mi = NSMenuItem(title: "표시 방식", action: nil, keyEquivalent: ""); mi.submenu = msub; m.addItem(mi)
+        let wi = NSMenuItem(title: "노치 너비", action: nil, keyEquivalent: ""); wi.submenu = wsub
+        if !menuBarMode { m.addItem(wi) }
         m.addItem(item("로그인 시 자동 실행", #selector(toggleLogin), SMAppService.mainApp.status == .enabled))
-        if mcAvailable {
+        if menuBarMode {
+        } else if mcAvailable {
             let i = NSMenuItem(title: "미션 컨트롤에서 위로 사라지기", action: nil, keyEquivalent: ""); i.state = .on; i.isEnabled = false; m.addItem(i)
         } else {
             m.addItem(item("미션 컨트롤에서 위로 사라지게 하기…", #selector(askMissionControl)))
         }
         m.addItem(.separator())
         m.addItem(item("AI 한도 종료", #selector(quit), key: "q"))
+    }
+    // 메뉴를 닫으면 메뉴를 그리는 동안 잠깐 쓴 메모리를 시스템에 돌려줌
+    func menuDidClose(_ m: NSMenu) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { malloc_zone_pressure_relief(nil, 0) }
     }
     @objc func doRefresh() { refresh() }
     @objc func adjustW(_ s: NSMenuItem) { defaults.set(s.tag == 0 ? 0 : defaults.integer(forKey: "bodyAdjust") + s.tag, forKey: "bodyAdjust"); relayout() }
@@ -745,5 +837,16 @@ func snapshot(_ out: String) {
         rep.draw(in: v.bounds); img.unlockFocus()
         let r2 = NSBitmapImageRep(data: img.tiffRepresentation!)!
         try! r2.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out + "\(i).png"))
+    }
+    // 메뉴 막대형: 메뉴 안 카드 (밝은·어두운 메뉴)
+    DATA = ok; busy = false
+    for (n, (ap, bg)) in [(NSAppearance.Name.aqua, NSColor(red: 0.93, green: 0.93, blue: 0.94, alpha: 1)), (.darkAqua, NSColor(red: 0.17, green: 0.17, blue: 0.18, alpha: 1))].enumerated() {
+        let v = Widget(); v.inMenu = true; v.t = 1; v.appearance = NSAppearance(named: ap)
+        v.frame = NSRect(x: 0, y: 0, width: v.expW, height: v.expH - 8)
+        let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+        v.cacheDisplay(in: v.bounds, to: rep)
+        let img = NSImage(size: v.bounds.size); img.lockFocus()
+        bg.setFill(); v.bounds.fill(); rep.draw(in: v.bounds); img.unlockFocus()
+        try! NSBitmapImageRep(data: img.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out + "card\(n).png"))
     }
 }
