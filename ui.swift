@@ -658,7 +658,7 @@ final class Controller: NSObject, NSMenuDelegate {
     func updateStatusItem() {
         guard let b = statusItem.button else { return }
         let items = visible()
-        let ring_: CGFloat = 18, between: CGFloat = 22   // 옆 아이콘들과 같은 크기(약 18pt)·간격(약 22pt)
+        let ring_: CGFloat = 18, between: CGFloat = 19.5   // 옆 아이콘들과 같은 크기(약 18pt)·간격(가장자리 사이 약 20pt, 실제 메뉴 막대에서 잰 값)
         let sc: CGFloat = 2, W = CGFloat(max(1, items.count)) * ring_ + CGFloat(max(0, items.count - 1)) * between, H: CGFloat = 22
         guard let ctx = CGContext(data: nil, width: Int(W * sc), height: Int(H * sc), bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
