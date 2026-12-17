@@ -1,19 +1,19 @@
 #!/bin/bash
-# AI 한도 설치 스크립트
+# 사용량 설치 스크립트
 #
 #   curl -fsSL https://raw.githubusercontent.com/rlatmdqja0218/ai-limit-notch/main/install.sh | bash
 #
 # 하는 일
 # 1. CodexBar가 없으면 공식 GitHub 릴리스에서 받아 설치해요.
 #    받은 파일은 SHA-256과 개발자 서명(Peter Steinberger, Y5PE65HELJ)을 확인한 뒤에만 설치해요.
-# 2. AI 한도 최신 릴리스를 받아 응용 프로그램 폴더에 설치해요 (이전 버전은 바꿔 넣어요).
-# 3. AI 한도를 실행해요. 메뉴 막대 오른쪽, 와이파이 왼쪽에 링이 떠요.
+# 2. 사용량 최신 릴리스를 받아 응용 프로그램 폴더에 설치해요 (이전 버전은 바꿔 넣어요).
+# 3. 사용량 앱을 실행해요. 메뉴 막대 오른쪽, 와이파이 왼쪽에 링이 떠요.
 #
 # 관리자 암호는 묻지 않아요. /Applications에 쓸 수 없으면 ~/Applications에 설치해요.
 set -euo pipefail
 
 REPO="rlatmdqja0218/ai-limit-notch"
-APP_NAME="AI 한도.app"
+APP_NAME="사용량.app"
 CODEXBAR_REPO="steipete/CodexBar"
 CODEXBAR_TEAM="Y5PE65HELJ"
 
@@ -65,10 +65,10 @@ else
   say "CodexBar를 $DEST 에 설치했어요."
 fi
 
-# 2. AI 한도 ----------------------------------------------------------------
-say "AI 한도 최신 버전을 받는 중…"
+# 2. 사용량 ----------------------------------------------------------------
+say "사용량 최신 버전을 받는 중…"
 curl -fsSL -o "$TMP/ai.zip" "https://github.com/$REPO/releases/latest/download/AI-Limit-Notch.zip" \
-  || fail "AI 한도를 받지 못했어요. 인터넷 연결을 확인해 주세요."
+  || fail "사용량 앱을 받지 못했어요. 인터넷 연결을 확인해 주세요."
 mkdir "$TMP/ai" && ditto -x -k "$TMP/ai.zip" "$TMP/ai"
 [ -d "$TMP/ai/$APP_NAME" ] || fail "받은 파일에 $APP_NAME 이 없어요."
 codesign --verify --deep "$TMP/ai/$APP_NAME" 2>/dev/null || fail "받은 앱이 손상되었어요."
@@ -76,10 +76,11 @@ codesign --verify --deep "$TMP/ai/$APP_NAME" 2>/dev/null || fail "받은 앱이 
 pkill -x AILimit 2>/dev/null || true   # 이전 버전이 실행 중이면 닫고 바꿔 넣음
 sleep 1
 rm -rf "$DEST/$APP_NAME"
+rm -rf "$DEST/AI 한도.app"   # 예전 이름(v1.5.0까지)으로 깔린 앱은 새 이름으로 바꿔 넣음
 ditto "$TMP/ai/$APP_NAME" "$DEST/$APP_NAME"
 # Apple 공증을 받지 않은 앱이라, 브라우저로 받았을 때 붙는 '격리' 표시가 있으면 지워서 첫 실행 경고 없이 열리게 함
 xattr -dr com.apple.quarantine "$DEST/$APP_NAME" 2>/dev/null || true
-say "AI 한도를 $DEST 에 설치했어요."
+say "사용량 앱을 $DEST 에 설치했어요."
 
 # 3. 실행 -------------------------------------------------------------------
 open "$DEST/$APP_NAME"

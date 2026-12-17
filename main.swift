@@ -1,4 +1,4 @@
-// AI 한도 — 메뉴 막대에 남은 사용 한도를 링으로 보여 주는 앱 (Dock 아이콘 없음)
+// 사용량 — 메뉴 막대에 남은 사용 한도를 링으로 보여 주는 앱 (Dock 아이콘 없음)
 // 순수 AppKit + CoreGraphics. 쉬는 동안 타이머·마우스 감시 없음.
 import AppKit
 import ServiceManagement

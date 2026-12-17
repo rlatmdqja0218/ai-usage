@@ -1,4 +1,4 @@
-# AI 한도
+# 사용량
 
 Claude와 ChatGPT(Codex) 구독의 남은 사용 한도를 Mac 메뉴 막대에 링으로 보여 주는 작은 앱이에요. 와이파이·배터리 왼쪽에 다른 메뉴 막대 아이콘처럼 떠요. Dock에는 뜨지 않아요.
 
@@ -44,7 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/rlatmdqja0218/ai-limit-notch/main/i
 
 ### 직접 받아서 설치하기
 
-1. [Releases](../../releases/latest)에서 `AI-Limit-Notch.zip`을 받아 압축을 풀고, `AI 한도.app`을 `응용 프로그램` 폴더로 옮겨요.
+1. [Releases](../../releases/latest)에서 `AI-Limit-Notch.zip`을 받아 압축을 풀고, `사용량.app`을 `응용 프로그램` 폴더로 옮겨요.
 2. [CodexBar](https://github.com/steipete/CodexBar/releases/latest)도 받아 `응용 프로그램` 폴더에 넣어요. 없으면 링을 눌렀을 때 메뉴에 **CodexBar 설치하기…**가 떠요.
 3. 처음 열 때 "확인되지 않은 개발자" 경고가 뜨면 **완료**를 누르고, **시스템 설정 → 개인정보 보호 및 보안**에서 **그래도 열기**를 눌러요. 이 앱은 Apple 공증을 받지 않아서 그래요.
 
@@ -62,7 +62,7 @@ Xcode 명령줄 도구가 있으면 돼요.
 ./build.sh
 ```
 
-`build/AI 한도.app`이 만들어져요.
+`build/사용량.app`이 만들어져요.
 
 ## 참고
 

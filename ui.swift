@@ -1,4 +1,4 @@
-// AI 한도 — 메뉴 막대 항목과 메뉴 안 카드
+// 사용량 — 메뉴 막대 항목과 메뉴 안 카드
 //
 // 모양: 아래가 열린 원(5시간 남은 양) + 틈의 점 4개(주간 남은 양, 점 하나 25%)
 // · 메뉴 막대에는 링만. 숫자·초기화 시각은 누르면 열리는 메뉴의 카드에서
@@ -177,6 +177,14 @@ enum Hit: Equatable { case none, refresh, gear, row(Int), header }
 final class Widget: NSView {
     var t: CGFloat = 0            // 0 = 접힘, 1 = 펼침
     var gauge: Double = .infinity // 시동 모션이 시작된 뒤 지난 초 (무한 = 끝)
+    // 값이 바뀔 때(남은↔사용한, 새 값) 링과 숫자가 이전 값에서 새 값으로 0.25초 동안 옮겨 감
+    var morphFrom: [String: Double] = [:], morphK: Double = 1
+    var lastShown: [String: Double] = [:], lastIDs: [String] = []
+    func morphed(_ key: String, _ to: Double) -> Double {
+        guard morphK < 1, let from = morphFrom[key] else { lastShown[key] = to; return to }
+        let v = from + (to - from) * morphK
+        lastShown[key] = v; return v
+    }
     var inMenu = false            // 메뉴 막대형: 메뉴 안 카드로 그림 (검은 바탕·버튼 없음, 메뉴 색을 따름)
     var hover = Hit.none, pressed = Hit.none
     var spin: CGFloat = 0
@@ -198,8 +206,9 @@ final class Widget: NSView {
     var expW: CGFloat { max(EXP_W, compactW) }
     var expH: CGFloat { BAR_H + 136 }
     var ox: CGFloat { (bounds.width - expW) / 2 }
-    var L: CGFloat { ox + F + M }
-    var R: CGFloat { ox + expW - F - M }
+    var pad: CGFloat { inMenu ? MenuRow.LEFT : F + M }   // 메뉴 안: 제어 센터 모듈처럼 13pt
+    var L: CGFloat { ox + pad }
+    var R: CGFloat { ox + expW - pad }
     var colW: CGFloat { (R - L) / CGFloat(max(1, visible().count)) }
     func colCX(_ i: Int) -> CGFloat { L + colW * (CGFloat(i) + 0.5) }
     var ringCY: CGFloat { BAR_H + 6 + RING_E / 2 }
@@ -267,6 +276,7 @@ final class Widget: NSView {
     func paint(_ ctx: CGContext) {
         let pal = palette(self)
         let items = visible()
+        lastIDs = items.map(\.id)
         let now = CACurrentMediaTime()
         let cw = compactW, ew = expW
         let w = lerp(cw, ew, t), h = lerp(BAR_H, expH, t)
@@ -297,8 +307,18 @@ final class Widget: NSView {
             else if staleFail, let d = lastUpdate { icon = "exclamationmark.triangle"; msg = "업데이트하지 못했어요 · \(ago(d)) 값" }
             else if let d = lastUpdate { msg = ago(d) == "방금" ? "방금 업데이트됨" : "\(ago(d)) 업데이트됨" }
             let cy = BAR_H / 2
+            if inMenu {
+                // 제어 센터 모듈 머리처럼: 왼쪽에 굵은 제목, 오른쪽에 상태(아이콘 + 글자)
+                let tf = NSFont.systemFont(ofSize: 13, weight: .bold)
+                text("사용량", tf, .labelColor, L, topFor(tf, centerAt: cy + 2), alpha: a)
+                let sf = NSFont.systemFont(ofSize: 11)
+                let mw = min(width(msg, sf), R - L - 90)
+                text(msg, sf, .secondaryLabelColor, R - mw, topFor(sf, centerAt: cy + 2), maxW: mw + 1, alpha: a)
+                symbol(icon, 10, .secondaryLabelColor, in: CGRect(x: R - mw - 17, y: cy + 2 - 7, width: 14, height: 14), alpha: a)
+            } else {
             symbol(icon, 10, .secondaryLabelColor, in: CGRect(x: L, y: cy - 7 + dy, width: 14, height: 14), alpha: a)
             text(msg, fCap, .secondaryLabelColor, L + 18, topFor(fCap, centerAt: cy) + dy, maxW: refreshRect.minX - L - 26, alpha: a)
+            }
             for (hit, rc, name) in (inMenu ? [] : [(Hit.refresh, refreshRect, "arrow.clockwise"), (.gear, gearRect, "gearshape")]) {
                 let on = hover == hit, down = pressed == hit && on
                 if on || down {
@@ -335,11 +355,13 @@ final class Widget: NSView {
             let w5 = ok ? u!.wins.first : nil, wk = ok ? weekly(u!) : nil
             let ccx = colCX(i)
             let f = sweep(gauge, i)
-            // 차오르는 동안은 큰 숫자도 0%부터 함께 올라감
-            let s = f.arc < 1 && w5 != nil ? "\(Int((disp(w5!.used) * f.arc).rounded()))%" : pctText(p)
+            let m5 = w5.map { morphed(p.id + ".5", disp($0.used)) }, mw = wk.map { morphed(p.id + ".w", disp($0.used)) }
+            // 차오르거나 옮겨 가는 동안은 큰 숫자도 함께 움직임
+            let moving = f.arc < 1 || (morphK < 1 && morphFrom[p.id + ".5"] != nil)
+            let s = moving && m5 != nil ? "\(Int((m5! * f.arc).rounded()))%" : pctText(p)
 
             ring(ctx, pal, cx: lerp(cx + 12, ccx, t), cy: lerp(BAR_H / 2, ringCY, t), size: lerp(24, RING_E, t),
-                 main: w5.map { disp($0.used) * f.arc }, dots: wk.map { disp($0.used) }, logo: LOGOS[p.id], dim: !ok, dotLevel: f.dots)
+                 main: m5.map { $0 * f.arc }, dots: mw, logo: LOGOS[p.id], dim: !ok, dotLevel: f.dots)
 
             let low = w5.map(isLow) ?? false
             let fsz = lerp(13, 22, t).rounded()   // 정수 크기만: 움직이는 동안 글꼴이 수십 개 만들어져 메모리가 늘지 않게
@@ -404,6 +426,145 @@ func ago(_ d: Date) -> String {
 
 // MARK: - 창과 동작
 
+/// 짧은 전환 도우미 (메뉴가 열려 있는 동안에도 돌도록 .common 모드). step(0→1, 양 끝이 부드러운 값)
+final class Tween {
+    private var timer: Timer?
+    func run(_ dur: Double, _ step: @escaping (Double) -> Void) {
+        timer?.invalidate()
+        if reduceMotion { step(1); return }
+        let t0 = CACurrentMediaTime()
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            let k = min(1, (CACurrentMediaTime() - t0) / dur)
+            step(k < 0.5 ? 4 * k * k * k : 1 - pow(-2 * k + 2, 3) / 2)   // ease-in-out
+            if k >= 1 { self?.timer?.invalidate(); self?.timer = nil }
+        }
+        RunLoop.main.add(t, forMode: .common); timer = t
+        step(0)
+    }
+}
+/// 레이어 내용을 짧게 겹쳐 바꿈 (끊기지 않게). 자주 누르는 것이라 움직임 없이 흐림만, 0.15초
+func crossfade(_ v: NSView?, _ dur: Double = 0.15) {
+    guard let l = v?.layer, !reduceMotion else { return }
+    let t = CATransition(); t.type = .fade; t.duration = dur
+    t.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    l.add(t, forKey: "fade")
+}
+
+/// 눌러도 메뉴가 닫히지 않는 메뉴 한 줄. 모양은 macOS 제어 센터(사운드 등) 모듈을 따름:
+/// · 왼쪽 여백 13pt, 13pt 글꼴. 가리키면 옅은 회색 둥근 바탕(파란 강조 없음), 글자색은 그대로
+/// · 머리글: 13pt 굵게, 보조 색 · 서비스 줄: 32pt 높이, 26pt 둥근 아이콘(켜짐 = 채운 원), 오른쪽에 값
+/// · 고르기 줄: 체크 칸 + 글자 · 켜고 끄기 줄: 오른쪽 스위치 · 하위 메뉴 줄: 오른쪽 꺾쇠
+final class MenuRow: NSView {
+    enum Kind { case action, header, option, service, toggle, submenu }
+    // 상태가 바뀌면 0.15초 동안 겹쳐 바뀜 (체크가 '툭' 나타나지 않게)
+    var title: String { didSet { if title != oldValue { changed() } } }
+    var checked: Bool? { didSet { if checked != oldValue { changed() } } }   // 고르기 줄: 체크 / 서비스·스위치: 켜짐
+    var enabled = true { didSet { if enabled != oldValue { changed() } } }
+    var detail = "" { didSet { if detail != oldValue { changed() } } }      // 오른쪽 보조 글 (서비스 값)
+    var key = ""                                            // 오른쪽에 보이는 단축키 (예: "⌘R")
+    var logo: CGImage?                                      // 서비스 줄의 로고
+    var closes = false                                      // 종료처럼 누르면 메뉴를 닫아야 하는 줄
+    var onClick: ((MenuRow) -> Void)?
+    let kind: Kind
+    var knob: CGFloat = 0                                   // 스위치 손잡이 자리 (0 = 꺼짐, 1 = 켜짐), 0.15초 동안 미끄러짐
+    let knobTween = Tween()
+    static let LEFT: CGFloat = 13, TEXT_X: CGFloat = 32, CHECK_X: CGFloat = 14, RIGHT: CGFloat = 13, ICON: CGFloat = 26
+    static func height(_ k: Kind) -> CGFloat { k == .service ? 32 : 24 }
+    init(_ title: String, kind: Kind = .action, checked: Bool? = nil) {
+        self.title = title; self.kind = kind; self.checked = checked
+        super.init(frame: NSRect(x: 0, y: 0, width: EXP_W, height: MenuRow.height(kind)))
+        knob = checked == true ? 1 : 0
+        autoresizingMask = .width
+        wantsLayer = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(kind == .header ? .staticText : kind == .option ? .radioButton : (kind == .service || kind == .toggle) ? .checkBox : .button)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    func changed() {
+        if kind == .toggle {   // 스위치는 겹치기 대신 손잡이가 미끄러짐
+            let to: CGFloat = checked == true ? 1 : 0, from = knob
+            if window == nil { knob = to } else { knobTween.run(0.15) { [weak self] k in self?.knob = from + (to - from) * k; self?.needsDisplay = true } }
+        } else if window != nil { crossfade(self) }
+        needsDisplay = true
+    }
+    var lit: Bool { kind != .header && enabled && (enclosingMenuItem?.isHighlighted ?? false) }
+    override func accessibilityLabel() -> String? { detail.isEmpty ? title : "\(title), \(detail)" }
+    override func accessibilityValue() -> Any? { checked.map { $0 ? 1 : 0 } }
+    override func accessibilityPerformPress() -> Bool { fire(); return true }
+
+    var dark: Bool { effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua }
+    override func draw(_ dirty: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let f = NSFont.menuFont(ofSize: 13), H = bounds.height
+        if lit {   // 제어 센터처럼 옅은 회색 둥근 바탕
+            NSColor.labelColor.withAlphaComponent(dark ? 0.1 : 0.07).setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: kind == .service ? 1 : 0), xRadius: 7, yRadius: 7).fill()
+        }
+        func draw(_ str: String, _ font: NSFont, _ color: NSColor, x: CGFloat, right: Bool = false) -> CGFloat {
+            let sz = (str as NSString).size(withAttributes: [.font: font])
+            let px = right ? x - sz.width : x
+            (str as NSString).draw(at: NSPoint(x: px, y: (H - sz.height) / 2), withAttributes: [.font: font, .foregroundColor: color])
+            return sz.width
+        }
+        let fg: NSColor = !enabled ? .tertiaryLabelColor : .labelColor
+        var right = bounds.width - MenuRow.RIGHT
+        switch kind {
+        case .header:
+            _ = draw(title, NSFont.systemFont(ofSize: 13, weight: .semibold), .secondaryLabelColor, x: MenuRow.LEFT)
+            return
+        case .option:
+            if checked == true { _ = draw("✓", f, fg, x: MenuRow.CHECK_X) }
+            _ = draw(title, f, fg, x: MenuRow.TEXT_X)
+        case .service:
+            let on = checked == true, d = MenuRow.ICON
+            let rc = CGRect(x: MenuRow.LEFT, y: (H - d) / 2, width: d, height: d)
+            // 켜짐: 라벨 색으로 채운 원 + 반대색 로고 / 꺼짐: 옅은 원 + 라벨 색 로고 (색 없이 명암으로만)
+            ctx.setFillColor((on ? NSColor.labelColor : NSColor.labelColor.withAlphaComponent(dark ? 0.14 : 0.1)).cgColor)
+            ctx.fillEllipse(in: rc)
+            if let logo {
+                let ls: CGFloat = 14, lr = CGRect(x: rc.midX - ls / 2, y: rc.midY - ls / 2, width: ls, height: ls)
+                ctx.saveGState()
+                ctx.translateBy(x: 0, y: lr.midY * 2); ctx.scaleBy(x: 1, y: -1)   // 뒤집힌 좌표에서 그림이 거꾸로 서지 않게
+                ctx.clip(to: lr, mask: logo)
+                ctx.setFillColor(on ? (dark ? CGColor(gray: 0, alpha: 0.9) : CGColor(gray: 1, alpha: 1)) : NSColor.labelColor.withAlphaComponent(0.85).cgColor)
+                ctx.fill(lr)
+                ctx.restoreGState()
+            }
+            _ = draw(title, f, fg, x: MenuRow.LEFT + d + 8)
+            if !detail.isEmpty { _ = draw(detail, f, .secondaryLabelColor, x: right, right: true) }
+        case .toggle:
+            _ = draw(title, f, fg, x: MenuRow.LEFT)
+            // 스위치: 26×15, 켜짐 = 라벨 색 바탕, 손잡이는 흰색
+            let sw = CGRect(x: right - 26, y: (H - 15) / 2, width: 26, height: 15)
+            let on = NSColor.labelColor, off = NSColor.labelColor.withAlphaComponent(dark ? 0.2 : 0.12)
+            ctx.setFillColor((knob > 0.5 ? on : off).cgColor)
+            ctx.addPath(CGPath(roundedRect: sw, cornerWidth: 7.5, cornerHeight: 7.5, transform: nil)); ctx.fillPath()
+            let kx = sw.minX + 1.5 + (sw.width - 15) * knob
+            ctx.setShadow(offset: .zero, blur: 1.5, color: CGColor(gray: 0, alpha: 0.3))
+            ctx.setFillColor(knob > 0.5 && !dark ? CGColor(gray: 1, alpha: 1) : (knob > 0.5 ? CGColor(gray: 0.12, alpha: 1) : CGColor(gray: 1, alpha: 1)))
+            ctx.fillEllipse(in: CGRect(x: kx, y: sw.minY + 1.5, width: 12, height: 12))
+            ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        case .submenu:
+            _ = draw(title, f, fg, x: MenuRow.LEFT)
+            if !detail.isEmpty { right -= 16 }
+            symbol("chevron.right", 11, .secondaryLabelColor, in: CGRect(x: bounds.width - MenuRow.RIGHT - 10, y: (H - 12) / 2, width: 10, height: 12))
+            if !detail.isEmpty { _ = draw(detail, f, .secondaryLabelColor, x: right, right: true) }
+        case .action:
+            _ = draw(title, f, fg, x: MenuRow.LEFT)
+            if !key.isEmpty { _ = draw(key, f, .tertiaryLabelColor, x: right, right: true) }
+        }
+    }
+    override func mouseUp(with e: NSEvent) {
+        if bounds.contains(convert(e.locationInWindow, from: nil)) { fire() }
+    }
+    func fire() {
+        guard kind != .header, kind != .submenu, enabled else { return }
+        if closes { enclosingMenuItem?.menu?.cancelTracking() }
+        onClick?(self)
+    }
+}
+
 var controller: Controller?
 
 /// 메뉴 막대 항목: 와이파이·배터리 왼쪽에 링만(서비스마다 하나). 누르면 펼친 카드 + 설정이 담긴 메뉴.
@@ -429,21 +590,46 @@ final class Controller: NSObject, NSMenuDelegate {
         updateStatusItem()
         schedule()
         refresh()
+        fixLoginItem()
     }
 
-    func kick() { card.needsDisplay = true }
+    /// 앱 이름(경로)이 바뀌어도 '로그인 시 자동 실행'이 이어지게: 사용자가 켜 둔 상태(loginWanted)를 기억해 두고,
+    /// 켜 두었는데 시스템에 새 앱이 등록되어 있지 않으면 다시 등록
+    func fixLoginItem() {
+        guard defaults.bool(forKey: "loginWanted"), SMAppService.mainApp.status != .enabled else { return }
+        try? SMAppService.mainApp.unregister()   // 예전 이름으로 남은 등록이 있으면 먼저 지움
+        try? SMAppService.mainApp.register()   // 예전 등록이 시스템 설정에 남아 있으면 거절되고, 지운 뒤 다음 실행 때 다시 시도
+    }
+
+    func kick() { card.needsDisplay = true; syncRows() }
     func dataChanged(_ before: [String: String]) {
         // 처음 값이 들어오면 메뉴 막대 링에 시동 모션 (그 전엔 빈 링만 보임)
         if !introDone, visible().contains(where: { DATA[$0.id]?.ok == true }) { introDone = true; startSweep(bar: true) }
-        updateStatusItem(); card.needsDisplay = true
+        smoothCard()
+        if !animBar { crossfade(statusItem.button, 0.2) }   // 메뉴 막대 링도 겹쳐 바뀜
+        updateStatusItem(); syncRows()
     }
 
-    /// 시동 모션 시작. bar = 메뉴 막대 링도 함께. 메뉴가 열려 있는 동안에도 돌도록 .common 모드에 붙임
+    /// 메뉴가 열려 있을 때 카드가 '툭' 바뀌지 않게:
+    /// 보이는 서비스가 같으면 링·숫자를 이전 값에서 새 값으로 옮기고, 서비스 칸이 바뀌면 카드 전체를 겹쳐 바꿈
+    let cardTween = Tween()
+    func smoothCard() {
+        guard card.window != nil, !reduceMotion else { card.needsDisplay = true; return }
+        if visible().map(\.id) != card.lastIDs {
+            crossfade(card, 0.2); card.needsDisplay = true; return
+        }
+        card.morphFrom = card.lastShown
+        cardTween.run(0.25) { [weak self] k in
+            guard let c = self?.card else { return }
+            c.morphK = k; c.needsDisplay = true
+        }
+    }
+
+    /// 시동 모션 시작: 앱을 켜고 처음 값이 들어올 때 한 번만, 메뉴 막대 링에서. 메뉴 카드는 언제나 값이 다 찬 상태로 보임. 메뉴가 열려 있는 동안에도 돌도록 .common 모드에 붙임
     func startSweep(bar: Bool) {
-        if reduceMotion { barGauge = .infinity; card.gauge = .infinity; return }   // 동작 줄이기: 바로 최종 값
+        if reduceMotion { barGauge = .infinity; return }   // 동작 줄이기: 바로 최종 값
         animBar = bar
         if bar { barGauge = 0 }
-        card.gauge = 0
         animStart = CACurrentMediaTime()
         anim?.invalidate()
         let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in self?.tick() }
@@ -452,9 +638,7 @@ final class Controller: NSObject, NSMenuDelegate {
     }
     func tick() {
         let el = CACurrentMediaTime() - animStart, done = el >= sweepTotal(visible().count)
-        card.gauge = done ? .infinity : el
-        if card.window != nil { card.needsDisplay = true }   // 메뉴가 닫혀 있으면 카드는 그리지 않음
-        if animBar { barGauge = card.gauge; updateStatusItem() }
+        if animBar { barGauge = done ? .infinity : el; updateStatusItem() }
         if done {
             anim?.invalidate(); anim = nil; animBar = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { malloc_zone_pressure_relief(nil, 0) }
@@ -502,64 +686,110 @@ final class Controller: NSObject, NSMenuDelegate {
     @objc func wake() { schedule(); refresh() }
     @objc func sleep() { refreshTimer?.invalidate(); refreshTimer = nil }
 
+    // 메뉴 줄들: 눌러도 메뉴가 닫히지 않고 그 자리에서 바뀜 (종료·CodexBar 설치만 닫힘)
+    var refreshRow: MenuRow?, provRows: [(Int, MenuRow)] = [], leftRows: [MenuRow] = [], loginRow: MenuRow?
+
     func menuNeedsUpdate(_ m: NSMenu) {
         m.removeAllItems()
-        if !reduceMotion && !animBar { card.gauge = 0 }   // 메뉴가 뜨는 첫 장면부터 빈 링으로
-        func item(_ t: String, _ sel: Selector, _ on: Bool = false, tag: Int = 0, key: String = "") -> NSMenuItem {
-            let i = NSMenuItem(title: t, action: sel, keyEquivalent: key); i.target = self; i.state = on ? .on : .off; i.tag = tag; return i
+        func add(_ r: MenuRow, key: String = "", sel: Selector? = nil, to menu: NSMenu? = nil) {
+            let i = NSMenuItem(title: r.title, action: sel, keyEquivalent: key); i.target = self; i.view = r
+            if !key.isEmpty { r.key = "⌘" + key.uppercased() }   // 단축키는 메뉴가 열려 있을 때 ⌘R·⌘Q로도 동작
+            (menu ?? m).addItem(i)
         }
         card.frame = NSRect(x: 0, y: 0, width: card.expW, height: card.expH - 8)
         card.needsDisplay = true
         let ci = NSMenuItem(); ci.view = card; m.addItem(ci)
         m.addItem(.separator())
         if noCLI {   // 값을 가져올 CodexBar가 없을 때: 설치 페이지로 바로 가는 항목을 맨 위에
-            m.addItem(item("CodexBar 설치하기…", #selector(installCodexBar)))
-            let note = NSMenuItem(title: "설치하고 이 메뉴를 다시 열면 바로 보여요", action: nil, keyEquivalent: ""); note.isEnabled = false; m.addItem(note)
+            let r = MenuRow("CodexBar 설치하기…"); r.closes = true; r.onClick = { [weak self] _ in self?.installCodexBar() }; add(r)
+            add(MenuRow("설치하고 이 메뉴를 다시 열면 바로 보여요", kind: .header))
             m.addItem(.separator())
         }
-        m.addItem(item(busy ? "새로 확인하는 중…" : "지금 새로고침", #selector(doRefresh), key: "r"))
-        m.addItem(.separator())
-        // 표시할 서비스: 하나만 쓰는 사람도 있으니 각각 켜고 끔. 마지막 하나는 끌 수 없음(아이콘이 비지 않게)
-        let head = NSMenuItem(title: "표시할 서비스", action: nil, keyEquivalent: ""); head.isEnabled = false; m.addItem(head)
-        let shown = visible()
+        // 표시할 서비스: 제어 센터의 '출력' 기기 줄처럼 둥근 아이콘 + 이름 + 오른쪽 값. 누르면 켜고 끔
+        add(MenuRow("표시할 서비스", kind: .header))
+        provRows = []
         for (i, p) in PROVS.enumerated() where available(p) {
-            let it = item(p.name, #selector(toggleProv), isOn(p.id), tag: i)
-            if isOn(p.id) && shown.count <= 1 { it.action = nil; it.toolTip = "하나는 켜 두어야 해요" }
-            m.addItem(it)
+            let r = MenuRow(p.name, kind: .service, checked: isOn(p.id)); r.logo = LOGOS[p.id]
+            r.onClick = { [weak self] _ in self?.toggleProv(i) }
+            provRows.append((i, r)); add(r)
         }
         m.addItem(.separator())
-        let show = NSMenuItem(title: "숫자 표시", action: nil, keyEquivalent: ""); show.isEnabled = false; m.addItem(show)
-        m.addItem(item("남은 %", #selector(setLeft), showLeft, tag: 1))
-        m.addItem(item("사용한 %", #selector(setLeft), !showLeft, tag: 0))
+        add(MenuRow("숫자 표시", kind: .header))
+        leftRows = [MenuRow("남은 %", kind: .option, checked: showLeft), MenuRow("사용한 %", kind: .option, checked: !showLeft)]
+        for (k, r) in leftRows.enumerated() { r.onClick = { [weak self] _ in self?.setLeft(k == 0) }; add(r) }
         m.addItem(.separator())
-        let sub = NSMenu()
-        for n in [1, 2, 5, 10] { sub.addItem(item("\(n)분마다", #selector(setEvery), everyMin == n, tag: n)) }
-        let si = NSMenuItem(title: "새로고침 간격", action: nil, keyEquivalent: ""); si.submenu = sub; m.addItem(si)
-        m.addItem(item("로그인 시 자동 실행", #selector(toggleLogin), SMAppService.mainApp.status == .enabled))
+        // 새로고침 간격: 옆으로 펼쳐지는 하위 메뉴. 골라도 메뉴는 닫히지 않고 체크만 옮겨 감
+        let sub = NSMenu(), opts = [1, 2, 5, 10]
+        var everyRows: [MenuRow] = []
+        let ev = MenuRow("새로고침 간격", kind: .submenu); ev.detail = "\(everyMin)분"
+        for n in opts {
+            let r = MenuRow("\(n)분마다", kind: .option, checked: everyMin == n)
+            r.frame.size.width = 130
+            r.onClick = { [weak self] _ in
+                everyMin = n; self?.schedule(); ev.detail = "\(n)분"
+                for (k, o) in everyRows.enumerated() { o.checked = opts[k] == n }
+            }
+            everyRows.append(r); add(r, to: sub)
+        }
+        let si = NSMenuItem(title: ev.title, action: nil, keyEquivalent: ""); si.view = ev; si.submenu = sub; m.addItem(si)
+        let lr = MenuRow("로그인 시 자동 실행", kind: .toggle, checked: SMAppService.mainApp.status == .enabled)
+        lr.onClick = { [weak self] r in self?.toggleLogin(); r.checked = SMAppService.mainApp.status == .enabled }
+        loginRow = lr; add(lr)
         m.addItem(.separator())
-        m.addItem(item("AI 한도 종료", #selector(quit), key: "q"))
+        let rr = MenuRow(busy ? "새로 확인하는 중…" : "지금 새로고침"); rr.enabled = !busy
+        rr.onClick = { _ in refresh() }
+        refreshRow = rr; add(rr, key: "r", sel: #selector(doRefresh))
+        let q = MenuRow("사용량 종료"); q.closes = true; q.onClick = { _ in NSApp.terminate(nil) }
+        add(q, key: "q", sel: #selector(quit))
+        syncRows()
+    }
+    /// 메뉴가 열린 채로 값이 바뀌면 줄 모양만 다시 맞춤
+    func syncRows() {
+        refreshRow?.title = busy ? "새로 확인하는 중…" : "지금 새로고침"; refreshRow?.enabled = !busy
+        let shown = visible().count
+        for (i, r) in provRows {
+            let p = PROVS[i], on = isOn(p.id)
+            r.checked = on
+            // 오른쪽 값: 제어 센터의 배터리 %처럼 5시간 값만 조용히
+            if on, let u = DATA[p.id], u.ok, let w = u.wins.first { r.detail = pct(w) } else { r.detail = on ? "" : "꺼짐" }
+            r.enabled = !(on && shown <= 1)   // 마지막 하나는 끌 수 없음
+            r.toolTip = r.enabled ? nil : "하나는 켜 두어야 해요"
+        }
+        leftRows.first?.checked = showLeft; leftRows.last?.checked = !showLeft
     }
     // 메뉴를 닫으면 메뉴를 그리는 동안 잠깐 쓴 메모리를 시스템에 돌려줌
     func menuDidClose(_ m: NSMenu) {
+        // 닫힌 메뉴의 줄·카드 그림을 버림 (다음에 열 때 menuNeedsUpdate가 다시 만듦)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.menuOpen else { return }
+            m.removeAllItems()
+            self.refreshRow = nil; self.provRows = []; self.leftRows = []; self.loginRow = nil
+            self.card.bmp = nil; self.card.layer?.contents = nil
+        }
+        menuOpen = false
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { malloc_zone_pressure_relief(nil, 0) }
     }
     // 메뉴를 열 때 CodexBar가 없던 상태면 다시 찾아봄 (설치 직후 바로 보이게)
+    var menuOpen = false
     func menuWillOpen(_ m: NSMenu) {
+        menuOpen = true
         if noCLI { refresh() }
-        if !animBar { startSweep(bar: false) }   // 메뉴를 열 때마다 카드 링도 0%에서 차오름
     }
     @objc func installCodexBar() { NSWorkspace.shared.open(CODEXBAR_URL) }
     @objc func doRefresh() { refresh() }
-    @objc func setLeft(_ s: NSMenuItem) { showLeft = s.tag == 1; dataChanged([:]) }
-    @objc func toggleProv(_ s: NSMenuItem) {
-        let p = PROVS[s.tag], on = !isOn(p.id)
+    func setLeft(_ left: Bool) { showLeft = left; dataChanged([:]) }
+    func toggleProv(_ i: Int) {
+        let p = PROVS[i], on = !isOn(p.id)
+        if !on && visible().count <= 1 { return }
         setOn(p.id, on)
         dataChanged([:])
         if on { refresh() }   // 다시 켜면 바로 새 값 확인
     }
-    @objc func setEvery(_ s: NSMenuItem) { everyMin = s.tag; schedule() }
     @objc func toggleLogin() {
-        do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } }
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister(); defaults.set(false, forKey: "loginWanted") }
+            else { try SMAppService.mainApp.register(); defaults.set(true, forKey: "loginWanted") }
+        }
         catch { let a = NSAlert(); a.messageText = "자동 실행을 바꾸지 못했어요"; a.informativeText = error.localizedDescription; a.runModal() }
     }
     @objc func quit() { NSApp.terminate(nil) }
@@ -583,6 +813,23 @@ func snapshot(_ out: String) {
     let ok: [String: Usage] = [
         "codex": Usage(ok: true, plan: "Plus", wins: [Win(label: "5시간", used: 7, reset: now.addingTimeInterval(5000)), Win(label: "주간", used: 1, reset: now.addingTimeInterval(600000))]),
         "claude": Usage(ok: true, plan: "Pro", wins: [Win(label: "5시간", used: 92, reset: now.addingTimeInterval(9000)), Win(label: "주간", used: 21, reset: now.addingTimeInterval(300000))])]
+    // 메뉴 줄 (밝은·어두운)
+    for (n, ap) in [NSAppearance.Name.aqua, .darkAqua].enumerated() {
+        let rows = [MenuRow("표시할 서비스", kind: .header), MenuRow("ChatGPT", kind: .service, checked: true), MenuRow("Claude", kind: .service, checked: false),
+                    MenuRow("숫자 표시", kind: .header), MenuRow("남은 %", kind: .option, checked: true), MenuRow("사용한 %", kind: .option, checked: false),
+                    MenuRow("새로고침 간격", kind: .submenu), MenuRow("로그인 시 자동 실행", kind: .toggle, checked: true), MenuRow("지금 새로고침"), MenuRow("사용량 종료")]
+        rows[1].logo = LOGOS["codex"]; rows[2].logo = LOGOS["claude"]; rows[1].detail = "93%"; rows[2].detail = "꺼짐"
+        rows[6].detail = "2분"; rows[8].key = "⌘R"; rows[9].key = "⌘Q"
+        let rowsH = rows.reduce(0) { $0 + $1.frame.height }
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: EXP_W, height: rowsH))
+        box.appearance = NSAppearance(named: ap); box.wantsLayer = true
+        box.layer?.backgroundColor = (n == 0 ? NSColor(white: 0.93, alpha: 1) : NSColor(white: 0.17, alpha: 1)).cgColor
+        var y = rowsH
+        for r in rows { y -= r.frame.height; r.frame.origin.y = y; box.addSubview(r) }
+        let rep = box.bitmapImageRepForCachingDisplay(in: box.bounds)!
+        box.cacheDisplay(in: box.bounds, to: rep)
+        try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out + "rows\(n).png"))
+    }
     // 메뉴 안 카드 (밝은·어두운 메뉴) + 메뉴 막대 아이콘
     let cases: [[String: Usage]] = [ok, ["codex": Usage(ok: false, err: "CodexBar가 필요해요"), "claude": Usage(ok: false, err: "CodexBar가 필요해요")]]
     busy = false
