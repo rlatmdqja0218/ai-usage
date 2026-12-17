@@ -30,7 +30,7 @@ Claude와 ChatGPT(Codex) 구독의 남은 사용 한도를 Mac 메뉴 막대에 
 터미널에 한 줄만 붙여 넣으면 돼요. CodexBar가 없으면 함께 설치하고, 앱을 실행까지 해요.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/rlatmdqja0218/ai-limit-notch/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/rlatmdqja0218/ai-usage/main/install.sh | bash
 ```
 
 - 관리자 암호는 묻지 않아요.

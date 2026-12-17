@@ -1,7 +1,7 @@
 #!/bin/bash
 # 사용량 설치 스크립트
 #
-#   curl -fsSL https://raw.githubusercontent.com/rlatmdqja0218/ai-limit-notch/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/rlatmdqja0218/ai-usage/main/install.sh | bash
 #
 # 하는 일
 # 1. CodexBar가 없으면 공식 GitHub 릴리스에서 받아 설치해요.
@@ -12,7 +12,7 @@
 # 관리자 암호는 묻지 않아요. /Applications에 쓸 수 없으면 ~/Applications에 설치해요.
 set -euo pipefail
 
-REPO="rlatmdqja0218/ai-limit-notch"
+REPO="rlatmdqja0218/ai-usage"
 APP_NAME="사용량.app"
 CODEXBAR_REPO="steipete/CodexBar"
 CODEXBAR_TEAM="Y5PE65HELJ"
