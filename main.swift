@@ -93,7 +93,7 @@ var busy = false
 var staleFail = false
 func refresh() {
     if busy { return }
-    busy = true; widget?.needsDisplay = true; controller?.kick()
+    busy = true; controller?.kick()
     work.async {
         if CLI == nil { CLI = findCLI() }
         var res: [String: Usage] = [:]
