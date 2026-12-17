@@ -1,4 +1,4 @@
-// AI 한도 — 화면 위쪽 가운데에 노치처럼 붙는 검은 위젯 (Dock 아이콘 없음)
+// AI 한도 — 메뉴 막대에 남은 사용 한도를 링으로 보여 주는 앱 (Dock 아이콘 없음)
 // 순수 AppKit + CoreGraphics. 쉬는 동안 타이머·마우스 감시 없음.
 import AppKit
 import ServiceManagement
@@ -19,12 +19,12 @@ var lastUpdate: Date?
 
 func disp(_ used: Double) -> Double { showLeft ? max(0, 100 - used) : used }
 func weekly(_ u: Usage) -> Win? { u.wins.dropFirst().first { $0.label == "주간" } ?? (u.wins.count > 1 ? u.wins[1] : nil) }
-func visible() -> [Prov] {
-    PROVS.filter { p in
-        if p.id == "gemini" { return DATA["gemini"]?.ok == true }
-        return true
-    }
-}
+/// 서비스별 켜고 끄기 (한 서비스만 쓰는 사람을 위해). 기본은 모두 켬
+func isOn(_ id: String) -> Bool { !defaults.bool(forKey: "off.\(id)") }
+func setOn(_ id: String, _ on: Bool) { defaults.set(!on, forKey: "off.\(id)") }
+/// Gemini는 로그인되어 있을 때만 고를 수 있음
+func available(_ p: Prov) -> Bool { p.id != "gemini" || DATA["gemini"]?.ok == true }
+func visible() -> [Prov] { PROVS.filter { available($0) && isOn($0.id) } }
 
 let iso1: ISO8601DateFormatter = { let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]; return f }()
 let iso2 = ISO8601DateFormatter()
@@ -99,12 +99,12 @@ func refresh() {
         var res: [String: Usage] = [:]
         if let cli = CLI {
             // 한 번에 하나씩: 동시에 여러 프로세스를 띄우지 않아 순간 메모리를 낮게 유지
-            for p in PROVS {
+            for p in PROVS where isOn(p.id) {   // 꺼 둔 서비스는 확인하지 않음
                 let d = run(cli, ["usage", "--provider", p.id, "--format", "json", "--json-only"]) ?? Data()
                 res[p.id] = parse(d, p.id)
             }
         } else {
-            for p in PROVS { res[p.id] = Usage(ok: false, err: "CodexBar가 없어요") }
+            for p in PROVS where isOn(p.id) { res[p.id] = Usage(ok: false, err: "CodexBar가 없어요") }
         }
         DispatchQueue.main.async {
             var before: [String: String] = [:]

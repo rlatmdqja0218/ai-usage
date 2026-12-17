@@ -450,6 +450,15 @@ final class Controller: NSObject, NSMenuDelegate {
         m.addItem(.separator())
         m.addItem(item(busy ? "새로 확인하는 중…" : "지금 새로고침", #selector(doRefresh), key: "r"))
         m.addItem(.separator())
+        // 표시할 서비스: 하나만 쓰는 사람도 있으니 각각 켜고 끔. 마지막 하나는 끌 수 없음(아이콘이 비지 않게)
+        let head = NSMenuItem(title: "표시할 서비스", action: nil, keyEquivalent: ""); head.isEnabled = false; m.addItem(head)
+        let shown = visible()
+        for (i, p) in PROVS.enumerated() where available(p) {
+            let it = item(p.name, #selector(toggleProv), isOn(p.id), tag: i)
+            if isOn(p.id) && shown.count <= 1 { it.action = nil; it.toolTip = "하나는 켜 두어야 해요" }
+            m.addItem(it)
+        }
+        m.addItem(.separator())
         let show = NSMenuItem(title: "숫자 표시", action: nil, keyEquivalent: ""); show.isEnabled = false; m.addItem(show)
         m.addItem(item("남은 %", #selector(setLeft), showLeft, tag: 1))
         m.addItem(item("사용한 %", #selector(setLeft), !showLeft, tag: 0))
@@ -467,6 +476,12 @@ final class Controller: NSObject, NSMenuDelegate {
     }
     @objc func doRefresh() { refresh() }
     @objc func setLeft(_ s: NSMenuItem) { showLeft = s.tag == 1; dataChanged([:]) }
+    @objc func toggleProv(_ s: NSMenuItem) {
+        let p = PROVS[s.tag], on = !isOn(p.id)
+        setOn(p.id, on)
+        dataChanged([:])
+        if on { refresh() }   // 다시 켜면 바로 새 값 확인
+    }
     @objc func setEvery(_ s: NSMenuItem) { everyMin = s.tag; schedule() }
     @objc func toggleLogin() {
         do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } }
