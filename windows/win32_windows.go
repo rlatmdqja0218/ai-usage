@@ -51,31 +51,31 @@ var (
 	pLoadCursorW                   = user32.NewProc("LoadCursorW")
 	pMessageBoxW                   = user32.NewProc("MessageBoxW")
 
-	pCreateDIBSection    = gdi32.NewProc("CreateDIBSection")
-	pCreateBitmap        = gdi32.NewProc("CreateBitmap")
-	pCreateCompatibleDC  = gdi32.NewProc("CreateCompatibleDC")
-	pDeleteDC            = gdi32.NewProc("DeleteDC")
-	pDeleteObject        = gdi32.NewProc("DeleteObject")
-	pSelectObject        = gdi32.NewProc("SelectObject")
-	pBitBlt              = gdi32.NewProc("BitBlt")
-	pSetBkMode           = gdi32.NewProc("SetBkMode")
-	pSetTextColor        = gdi32.NewProc("SetTextColor")
-	pCreateFontW         = gdi32.NewProc("CreateFontW")
-	pGetTextExtentPoint  = gdi32.NewProc("GetTextExtentPoint32W")
-	pGdiFlush            = gdi32.NewProc("GdiFlush")
-	pShellNotifyIconW    = shell32.NewProc("Shell_NotifyIconW")
-	pGetModuleHandleW    = kernel32.NewProc("GetModuleHandleW")
-	pCreateMutexW        = kernel32.NewProc("CreateMutexW")
-	pGetCurrentProcess   = kernel32.NewProc("GetCurrentProcess")
-	pSetWorkingSetSize   = kernel32.NewProc("SetProcessWorkingSetSize")
-	pRegCreateKeyExW     = advapi32.NewProc("RegCreateKeyExW")
-	pRegSetValueExW      = advapi32.NewProc("RegSetValueExW")
-	pRegQueryValueExW    = advapi32.NewProc("RegQueryValueExW")
-	pRegDeleteValueW     = advapi32.NewProc("RegDeleteValueW")
-	pRegCloseKey         = advapi32.NewProc("RegCloseKey")
-	pRegEnumKeyExW       = advapi32.NewProc("RegEnumKeyExW")
-	pDwmSetWindowAttrib  = dwmapi.NewProc("DwmSetWindowAttribute")
-	pGetDpiForMonitor    = shcore.NewProc("GetDpiForMonitor")
+	pCreateDIBSection   = gdi32.NewProc("CreateDIBSection")
+	pCreateBitmap       = gdi32.NewProc("CreateBitmap")
+	pCreateCompatibleDC = gdi32.NewProc("CreateCompatibleDC")
+	pDeleteDC           = gdi32.NewProc("DeleteDC")
+	pDeleteObject       = gdi32.NewProc("DeleteObject")
+	pSelectObject       = gdi32.NewProc("SelectObject")
+	pBitBlt             = gdi32.NewProc("BitBlt")
+	pSetBkMode          = gdi32.NewProc("SetBkMode")
+	pSetTextColor       = gdi32.NewProc("SetTextColor")
+	pCreateFontW        = gdi32.NewProc("CreateFontW")
+	pGetTextExtentPoint = gdi32.NewProc("GetTextExtentPoint32W")
+	pGdiFlush           = gdi32.NewProc("GdiFlush")
+	pShellNotifyIconW   = shell32.NewProc("Shell_NotifyIconW")
+	pGetModuleHandleW   = kernel32.NewProc("GetModuleHandleW")
+	pCreateMutexW       = kernel32.NewProc("CreateMutexW")
+	pGetCurrentProcess  = kernel32.NewProc("GetCurrentProcess")
+	pSetWorkingSetSize  = kernel32.NewProc("SetProcessWorkingSetSize")
+	pRegCreateKeyExW    = advapi32.NewProc("RegCreateKeyExW")
+	pRegSetValueExW     = advapi32.NewProc("RegSetValueExW")
+	pRegQueryValueExW   = advapi32.NewProc("RegQueryValueExW")
+	pRegDeleteValueW    = advapi32.NewProc("RegDeleteValueW")
+	pRegCloseKey        = advapi32.NewProc("RegCloseKey")
+	pRegEnumKeyExW      = advapi32.NewProc("RegEnumKeyExW")
+	pDwmSetWindowAttrib = dwmapi.NewProc("DwmSetWindowAttribute")
+	pGetDpiForMonitor   = shcore.NewProc("GetDpiForMonitor")
 )
 
 const (
@@ -90,6 +90,7 @@ const (
 	WM_KEYDOWN        = 0x0100
 	WM_COMMAND        = 0x0111
 	WM_TIMER          = 0x0113
+	WM_LBUTTONUP      = 0x0202
 	WM_POWERBROADCAST = 0x0218
 	WM_DPICHANGED     = 0x02E0
 	WM_USER           = 0x0400
@@ -234,7 +235,7 @@ type MONITORINFO struct {
 
 type SIZE struct{ CX, CY int32 }
 
-func u16(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
+func u16(s string) *uint16    { p, _ := syscall.UTF16PtrFromString(s); return p }
 func ptr[T any](v *T) uintptr { return uintptr(unsafe.Pointer(v)) }
 
 // 32비트 DIB를 만들어 그 픽셀을 Canvas로 씀 (위에서 아래 순서)

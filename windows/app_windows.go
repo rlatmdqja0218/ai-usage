@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
@@ -17,8 +18,9 @@ import (
 )
 
 const (
-	msgTray = WM_APP + 1 // 알림 영역 아이콘 이벤트
-	msgData = WM_APP + 2 // 새 사용량 도착
+	msgTray  = WM_APP + 1 // 알림 영역 아이콘 이벤트
+	msgData  = WM_APP + 2 // 새 사용량 도착
+	msgLogin = WM_APP + 3 // 로그인 창이 닫힘
 
 	timerRefresh = 1
 	timerSweep   = 2
@@ -118,7 +120,7 @@ func pct(w *Win) string {
 const runName = "ai-usage"
 
 func exePath() string { p, _ := os.Executable(); return p }
-func loginOn() bool  { return regHas(runKey, runName) }
+func loginOn() bool   { return regHas(runKey, runName) }
 func setLogin(on bool) {
 	if on {
 		regSetString(runKey, runName, `"`+exePath()+`"`)
@@ -443,6 +445,31 @@ func command(c int) {
 	}
 }
 
+// Claude Code CLI의 로그인을 새 창에서 띄움 (브라우저에서 허용하면 끝). 창이 닫히면 바로 새로고침.
+func login(id string) {
+	if id != "claude" {
+		return
+	}
+	cli, err := exec.LookPath("claude")
+	if err != nil {
+		cli = filepath.Join(home(), ".local", "bin", "claude.exe") // 기본 설치 위치 (PATH가 안 잡힌 경우)
+	}
+	if _, err := os.Stat(cli); err != nil {
+		DATA[id] = Usage{Err: "Claude Code를 설치하면 보여요"}
+		updateIcons()
+		return
+	}
+	c := exec.Command(cli, "auth", "login", "--claudeai")
+	c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x10 /* CREATE_NEW_CONSOLE */}
+	if c.Start() != nil {
+		return
+	}
+	go func() {
+		c.Wait()
+		pPostMessageW.Call(mainWnd, msgLogin, 0, 0)
+	}()
+}
+
 // MARK: 사용량 카드 (왼쪽 클릭)
 
 type theme struct {
@@ -655,6 +682,15 @@ func wndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		case WM_CLOSE:
 			hideCard()
 			return 0
+		case WM_LBUTTONUP:
+			y := float64(int16((lp>>16)&0xFFFF)) / cardScale
+			if i := int((y - headH) / rowH); y >= headH && i < len(visible()) {
+				if p := visible()[i]; DATA[p.ID].Login {
+					hideCard()
+					login(p.ID)
+				}
+			}
+			return 0
 		}
 	case msg == msgTray:
 		ev := uint32(lp & 0xFFFF)
@@ -668,6 +704,9 @@ func wndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		return 0
 	case msg == msgData:
 		dataArrived()
+		return 0
+	case msg == msgLogin:
+		refresh()
 		return 0
 	case msg == WM_TIMER:
 		switch wp {

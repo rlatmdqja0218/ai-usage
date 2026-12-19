@@ -23,10 +23,11 @@ type Win struct {
 }
 
 type Usage struct {
-	OK   bool
-	Plan string
-	Wins []Win
-	Err  string
+	OK    bool
+	Plan  string
+	Wins  []Win
+	Err   string
+	Login bool // 카드의 이 줄을 누르면 로그인 창을 띄움
 }
 
 type Prov struct{ ID, Name string }
@@ -47,6 +48,11 @@ type userErr string
 
 func (e userErr) Error() string { return string(e) }
 
+// 다시 로그인하면 풀리는 오류 (카드에서 눌러 로그인)
+type loginErr string
+
+func (e loginErr) Error() string { return string(e) }
+
 func fetch(id string) Usage {
 	var u Usage
 	var err error
@@ -57,6 +63,10 @@ func fetch(id string) Usage {
 		u, err = fetchCodex()
 	}
 	if err != nil {
+		var le loginErr
+		if errors.As(err, &le) {
+			return Usage{Err: string(le), Login: true}
+		}
 		var ue userErr
 		if errors.As(err, &ue) {
 			return Usage{Err: string(ue)}
@@ -143,7 +153,7 @@ func parseClaude(b []byte) ([]Win, error) {
 func fetchClaude() (Usage, error) {
 	b, err := os.ReadFile(filepath.Join(claudeDir(), ".credentials.json"))
 	if err != nil {
-		return Usage{}, userErr("Claude Code에 로그인하면 보여요")
+		return Usage{}, loginErr("여기를 눌러 로그인하면 보여요")
 	}
 	var c struct {
 		O *struct {
@@ -153,10 +163,10 @@ func fetchClaude() (Usage, error) {
 		} `json:"claudeAiOauth"`
 	}
 	if json.Unmarshal(b, &c) != nil || c.O == nil || c.O.Token == "" {
-		return Usage{}, userErr("Claude Code에 로그인하면 보여요")
+		return Usage{}, loginErr("여기를 눌러 로그인하면 보여요")
 	}
 	if c.O.Expires > 0 && time.UnixMilli(c.O.Expires).Before(time.Now()) {
-		return Usage{}, userErr("Claude Code를 한 번 열면 다시 보여요")
+		return Usage{}, loginErr("만료됐어요 · 눌러서 다시 로그인")
 	}
 	var raw json.RawMessage
 	code, err := getJSON("https://api.anthropic.com/api/oauth/usage", map[string]string{
@@ -166,7 +176,7 @@ func fetchClaude() (Usage, error) {
 		"User-Agent":     "claude-code/2.1.0",
 	}, &raw)
 	if code == 401 || code == 403 {
-		return Usage{}, userErr("Claude Code를 한 번 열면 다시 보여요")
+		return Usage{}, loginErr("만료됐어요 · 눌러서 다시 로그인")
 	}
 	if code == 429 {
 		return Usage{}, userErr("잠시 뒤에 다시 확인할게요")
