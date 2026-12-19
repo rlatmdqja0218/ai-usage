@@ -79,23 +79,25 @@ var (
 )
 
 const (
-	WM_DESTROY        = 0x0002
-	WM_ACTIVATE       = 0x0006
-	WM_PAINT          = 0x000F
-	WM_CLOSE          = 0x0010
-	WM_ERASEBKGND     = 0x0014
-	WM_SETTINGCHANGE  = 0x001A
-	WM_CONTEXTMENU    = 0x007B
-	WM_DISPLAYCHANGE  = 0x007E
-	WM_KEYDOWN        = 0x0100
-	WM_COMMAND        = 0x0111
-	WM_TIMER          = 0x0113
-	WM_LBUTTONUP      = 0x0202
-	WM_POWERBROADCAST = 0x0218
-	WM_DPICHANGED     = 0x02E0
-	WM_USER           = 0x0400
-	WM_APP            = 0x8000
-	WM_NULL           = 0x0000
+	WM_DESTROY         = 0x0002
+	WM_ACTIVATE        = 0x0006
+	WM_PAINT           = 0x000F
+	WM_CLOSE           = 0x0010
+	WM_QUERYENDSESSION = 0x0011
+	WM_ENDSESSION      = 0x0016
+	WM_ERASEBKGND      = 0x0014
+	WM_SETTINGCHANGE   = 0x001A
+	WM_CONTEXTMENU     = 0x007B
+	WM_DISPLAYCHANGE   = 0x007E
+	WM_KEYDOWN         = 0x0100
+	WM_COMMAND         = 0x0111
+	WM_TIMER           = 0x0113
+	WM_LBUTTONUP       = 0x0202
+	WM_POWERBROADCAST  = 0x0218
+	WM_DPICHANGED      = 0x02E0
+	WM_USER            = 0x0400
+	WM_APP             = 0x8000
+	WM_NULL            = 0x0000
 
 	NIN_SELECT    = WM_USER + 0
 	NIN_KEYSELECT = WM_USER + 1
@@ -235,14 +237,13 @@ type MONITORINFO struct {
 
 type SIZE struct{ CX, CY int32 }
 
-func u16(s string) *uint16    { p, _ := syscall.UTF16PtrFromString(s); return p }
-func ptr[T any](v *T) uintptr { return uintptr(unsafe.Pointer(v)) }
+func u16(s string) *uint16 { p, _ := syscall.UTF16PtrFromString(s); return p }
 
 // 32비트 DIB를 만들어 그 픽셀을 Canvas로 씀 (위에서 아래 순서)
 func newDIB(w, h int) (bmp uintptr, cv *Canvas) {
 	bi := BITMAPINFOHEADER{Size: 40, Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}
 	var bits unsafe.Pointer
-	bmp, _, _ = pCreateDIBSection.Call(0, ptr(&bi), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+	bmp, _, _ = pCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&bi)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
 	if bmp == 0 || bits == nil {
 		return 0, nil
 	}
@@ -265,7 +266,7 @@ func makeIcon(c *Canvas, col RGB) uintptr {
 	}
 	mask, _, _ := pCreateBitmap.Call(uintptr(c.W), uintptr(c.H), 1, 1, 0)
 	ii := ICONINFO{FIcon: 1, HbmMask: mask, HbmColor: bmp}
-	h, _, _ := pCreateIconIndirect.Call(ptr(&ii))
+	h, _, _ := pCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
 	pDeleteObject.Call(bmp)
 	pDeleteObject.Call(mask)
 	return h
@@ -278,7 +279,7 @@ const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
 
 func regOpen(path string, access uint32) uintptr {
 	var k uintptr
-	r, _, _ := pRegCreateKeyExW.Call(HKEY_CURRENT_USER, uintptr(unsafe.Pointer(u16(path))), 0, 0, 0, uintptr(access), 0, ptr(&k), 0)
+	r, _, _ := pRegCreateKeyExW.Call(HKEY_CURRENT_USER, uintptr(unsafe.Pointer(u16(path))), 0, 0, 0, uintptr(access), 0, uintptr(unsafe.Pointer(&k)), 0)
 	if r != 0 {
 		return 0
 	}
@@ -293,7 +294,7 @@ func regGetDword(path, name string) (uint32, bool) {
 	defer pRegCloseKey.Call(k)
 	var v, typ uint32
 	n := uint32(4)
-	r, _, _ := pRegQueryValueExW.Call(k, uintptr(unsafe.Pointer(u16(name))), 0, ptr(&typ), ptr(&v), ptr(&n))
+	r, _, _ := pRegQueryValueExW.Call(k, uintptr(unsafe.Pointer(u16(name))), 0, uintptr(unsafe.Pointer(&typ)), uintptr(unsafe.Pointer(&v)), uintptr(unsafe.Pointer(&n)))
 	return v, r == 0 && typ == REG_DWORD
 }
 
@@ -303,7 +304,7 @@ func regSetDword(path, name string, v uint32) {
 		return
 	}
 	defer pRegCloseKey.Call(k)
-	pRegSetValueExW.Call(k, uintptr(unsafe.Pointer(u16(name))), 0, REG_DWORD, ptr(&v), 4)
+	pRegSetValueExW.Call(k, uintptr(unsafe.Pointer(u16(name))), 0, REG_DWORD, uintptr(unsafe.Pointer(&v)), 4)
 }
 
 func regHas(path, name string) bool {
@@ -324,7 +325,7 @@ func regGetString(path, name string) string {
 	defer pRegCloseKey.Call(k)
 	buf := make([]uint16, 1024)
 	n := uint32(len(buf) * 2)
-	if r, _, _ := pRegQueryValueExW.Call(k, uintptr(unsafe.Pointer(u16(name))), 0, 0, uintptr(unsafe.Pointer(&buf[0])), ptr(&n)); r != 0 {
+	if r, _, _ := pRegQueryValueExW.Call(k, uintptr(unsafe.Pointer(u16(name))), 0, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n))); r != 0 {
 		return ""
 	}
 	return syscall.UTF16ToString(buf)
@@ -341,7 +342,7 @@ func regSubkeys(path string) []string {
 	for i := uintptr(0); ; i++ {
 		buf := make([]uint16, 256)
 		n := uint32(len(buf))
-		if r, _, _ := pRegEnumKeyExW.Call(k, i, uintptr(unsafe.Pointer(&buf[0])), ptr(&n), 0, 0, 0, 0); r != 0 {
+		if r, _, _ := pRegEnumKeyExW.Call(k, i, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)), 0, 0, 0, 0); r != 0 {
 			return out
 		}
 		out = append(out, syscall.UTF16ToString(buf[:n]))

@@ -147,6 +147,7 @@ func refresh() {
 		res := map[string]Usage{}
 		for _, id := range ids { // 한 번에 하나씩
 			res[id] = fetch(id)
+			logf("fetch %s ok=%v err=%q", id, res[id].OK, res[id].Err)
 		}
 		client.CloseIdleConnections()
 		mu.Lock()
@@ -200,7 +201,7 @@ func trimMemory() {
 
 func animationsOn() bool {
 	var on int32 = 1
-	pSystemParametersInfoW.Call(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, ptr(&on), 0)
+	pSystemParametersInfoW.Call(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, uintptr(unsafe.Pointer(&on)), 0)
 	return on != 0
 }
 
@@ -300,13 +301,13 @@ func updateIcons() {
 			n.Flags &^= NIF_TIP
 		}
 		if shown[p.ID] {
-			pShellNotifyIconW.Call(NIM_MODIFY, ptr(&n))
+			pShellNotifyIconW.Call(NIM_MODIFY, uintptr(unsafe.Pointer(&n)))
 		} else {
 			n.Flags |= NIF_TIP
 			copy(n.Tip[:127], syscall.StringToUTF16(tipFor(p)))
-			pShellNotifyIconW.Call(NIM_ADD, ptr(&n))
+			pShellNotifyIconW.Call(NIM_ADD, uintptr(unsafe.Pointer(&n)))
 			n.Version = 4
-			pShellNotifyIconW.Call(NIM_SETVERSION, ptr(&n))
+			pShellNotifyIconW.Call(NIM_SETVERSION, uintptr(unsafe.Pointer(&n)))
 			shown[p.ID] = true
 			pSetTimer.Call(mainWnd, timerPin, 2000, 0)
 		}
@@ -318,7 +319,7 @@ func updateIcons() {
 	for _, p := range PROVS {
 		if shown[p.ID] && !want[p.ID] {
 			n := nid(p.ID)
-			pShellNotifyIconW.Call(NIM_DELETE, ptr(&n))
+			pShellNotifyIconW.Call(NIM_DELETE, uintptr(unsafe.Pointer(&n)))
 			shown[p.ID] = false
 		}
 	}
@@ -342,7 +343,7 @@ func removeIcons() {
 	for _, p := range PROVS {
 		if shown[p.ID] {
 			n := nid(p.ID)
-			pShellNotifyIconW.Call(NIM_DELETE, ptr(&n))
+			pShellNotifyIconW.Call(NIM_DELETE, uintptr(unsafe.Pointer(&n)))
 			shown[p.ID] = false
 		}
 	}
@@ -411,6 +412,7 @@ func showMenu(x, y int32) {
 func command(c int) {
 	switch {
 	case c == cmdQuit:
+		logf("quit from menu")
 		removeIcons()
 		pPostQuitMessage.Call(0)
 	case c == cmdRefresh:
@@ -534,9 +536,9 @@ func toggleCard(ax, ay int32) {
 	pt := POINT{ax, ay}
 	mon, _, _ := pMonitorFromPoint.Call(uintptr(*(*uint64)(unsafe.Pointer(&pt))), 2 /* NEAREST */)
 	mi := MONITORINFO{Size: uint32(unsafe.Sizeof(MONITORINFO{}))}
-	pGetMonitorInfoW.Call(mon, ptr(&mi))
+	pGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi)))
 	var dx, dy uint32 = 96, 96
-	pGetDpiForMonitor.Call(mon, 0, ptr(&dx), ptr(&dy))
+	pGetDpiForMonitor.Call(mon, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy)))
 	cardScale = float64(dx) / 96
 	s := cardScale
 	w, h := int32(cardW*s), int32(float64(cardH(len(visible())))*s)
@@ -560,7 +562,7 @@ func toggleCard(ax, ay int32) {
 	if lightTheme("AppsUseLightTheme") {
 		dark = 0
 	}
-	pDwmSetWindowAttrib.Call(cardWnd, 20 /* 어두운 테두리 */, ptr(&dark), 4)
+	pDwmSetWindowAttrib.Call(cardWnd, 20 /* 어두운 테두리 */, uintptr(unsafe.Pointer(&dark)), 4)
 	pSetWindowPos.Call(cardWnd, ^uintptr(0) /* HWND_TOPMOST */, uintptr(x), uintptr(y), uintptr(w), uintptr(h), SWP_SHOWWINDOW)
 	pSetForegroundWindow.Call(cardWnd)
 	pInvalidateRect.Call(cardWnd, 0, 0)
@@ -589,8 +591,8 @@ func font(px float64, weight int) uintptr {
 
 func paintCard(hwnd uintptr) {
 	var ps PAINTSTRUCT
-	hdc, _, _ := pBeginPaint.Call(hwnd, ptr(&ps))
-	defer pEndPaint.Call(hwnd, ptr(&ps))
+	hdc, _, _ := pBeginPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
+	defer pEndPaint.Call(hwnd, uintptr(unsafe.Pointer(&ps)))
 	s := cardScale
 	vis := visible()
 	W, H := int(cardW*s), int(float64(cardH(len(vis)))*s)
@@ -633,13 +635,13 @@ func paintCard(hwnd uintptr) {
 		pSetTextColor.Call(mdc, cref(col))
 		r := RECT{int32(x * s), int32(y * s), int32((x + w) * s), int32((y + h) * s)}
 		p := syscall.StringToUTF16(str)
-		pDrawTextW.Call(mdc, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)-1), ptr(&r), uintptr(flags|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX))
+		pDrawTextW.Call(mdc, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)-1), uintptr(unsafe.Pointer(&r)), uintptr(flags|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX))
 	}
 	width := func(str string, f uintptr) float64 {
 		pSelectObject.Call(mdc, f)
 		p := syscall.StringToUTF16(str)
 		var sz SIZE
-		pGetTextExtentPoint.Call(mdc, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)-1), ptr(&sz))
+		pGetTextExtentPoint.Call(mdc, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)-1), uintptr(unsafe.Pointer(&sz)))
 		return float64(sz.CX) / s
 	}
 
@@ -770,7 +772,13 @@ func wndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		}
 		updateIcons()
 		return 0
+	case msg == WM_CLOSE: // 숨은 창이라 닫으라는 요청은 무시 (종료는 메뉴로만)
+		logf("WM_CLOSE ignored")
+		return 0
+	case msg == WM_QUERYENDSESSION, msg == WM_ENDSESSION:
+		logf("end session msg=%#x wp=%d lp=%#x", msg, wp, lp)
 	case msg == WM_DESTROY:
+		logf("WM_DESTROY")
 		removeIcons()
 		pPostQuitMessage.Call(0)
 		return 0
@@ -789,6 +797,8 @@ func main() {
 	if _, _, e := pCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(u16(`Local\ai-usage-tray`)))); e == syscall.ERROR_ALREADY_EXISTS {
 		return
 	}
+	openLog()
+	logf("start %s", exePath())
 	pSetProcessDpiAwarenessContext.Call(^uintptr(3)) // PER_MONITOR_AWARE_V2 (-4)
 
 	hInst, _, _ = pGetModuleHandleW.Call(0)
@@ -797,7 +807,7 @@ func main() {
 	for _, name := range []string{"AiUsageMain", "AiUsageCard"} {
 		wc := WNDCLASSEXW{WndProc: cb, Instance: hInst, Cursor: cursor, ClassName: u16(name)}
 		wc.Size = uint32(unsafe.Sizeof(wc))
-		pRegisterClassExW.Call(ptr(&wc))
+		pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 	}
 	// 알림을 받는 숨은 창 (작업 표시줄 다시 켜짐·테마 바뀜 같은 알림을 받으려고 보통 창으로 만듦)
 	mainWnd, _, _ = pCreateWindowExW.Call(WS_EX_TOOLWINDOW, uintptr(unsafe.Pointer(u16("AiUsageMain"))), uintptr(unsafe.Pointer(u16("사용량"))),
@@ -805,7 +815,7 @@ func main() {
 	cardWnd, _, _ = pCreateWindowExW.Call(WS_EX_TOOLWINDOW|WS_EX_TOPMOST, uintptr(unsafe.Pointer(u16("AiUsageCard"))), uintptr(unsafe.Pointer(u16("사용량"))),
 		WS_POPUP, 0, 0, 0, 0, 0, 0, hInst, 0)
 	round := uint32(2) // 윈도우 11: 둥근 모서리
-	pDwmSetWindowAttrib.Call(cardWnd, 33, ptr(&round), 4)
+	pDwmSetWindowAttrib.Call(cardWnd, 33, uintptr(unsafe.Pointer(&round)), 4)
 	if mainWnd == 0 || cardWnd == 0 {
 		pMessageBoxW.Call(0, uintptr(unsafe.Pointer(u16("창을 만들지 못했어요."))), uintptr(unsafe.Pointer(u16("사용량"))), 0x10)
 		return
@@ -827,12 +837,37 @@ func main() {
 
 	var m MSG
 	for {
-		r, _, _ := pGetMessageW.Call(ptr(&m), 0, 0, 0)
+		r, _, _ := pGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
 			break
 		}
-		pTranslateMessage.Call(ptr(&m))
-		pDispatchMessageW.Call(ptr(&m))
+		pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+		pDispatchMessageW.Call(uintptr(unsafe.Pointer(&m)))
 	}
+	logf("message loop ended")
 	removeIcons()
+}
+
+// 꺼진 이유를 남기는 기록: %LOCALAPPDATA%\ai-usage\ai-usage.log (패닉·런타임 오류도 여기로)
+var logFile *os.File
+
+func openLog() {
+	d := filepath.Join(os.Getenv("LOCALAPPDATA"), "ai-usage")
+	os.MkdirAll(d, 0o755)
+	p := filepath.Join(d, "ai-usage.log")
+	if st, err := os.Stat(p); err == nil && st.Size() > 1<<20 { // 1MB 넘으면 새로 시작
+		os.Remove(p)
+	}
+	f, err := os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	logFile = f
+	debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+func logf(format string, a ...any) {
+	if logFile != nil {
+		fmt.Fprintf(logFile, "%s "+format+"\n", append([]any{time.Now().Format("2006-01-02 15:04:05")}, a...)...)
+	}
 }
