@@ -65,10 +65,11 @@ PowerShell에 한 줄만 붙여 넣으면 돼요. 관리자 권한은 필요 없
 irm https://raw.githubusercontent.com/rlatmdqja0218/ai-usage/main/install.ps1 | iex
 ```
 
-- **CodexBar가 필요 없어요.** Claude Code(`claude`)나 Codex(`codex`)에 로그인해 두면, 그 로그인 정보로 사용량을 직접 읽어요. 토큰은 읽기만 하고 바꾸지 않아요.
+- **CodexBar가 필요 없어요.** Claude Code(`claude`)나 Codex(`codex`)에 로그인해 두면, 그 로그인 정보로 사용량을 직접 읽어요. 토큰 파일에는 쓰지 않아요.
 - **왼쪽 클릭**: 사용량 카드, **오른쪽 클릭**: 설정 메뉴(표시할 서비스, 남은 %/사용한 %, 새로고침 간격, 로그인 시 자동 실행, 종료).
-- Windows 11은 새 아이콘을 숨은 아이콘(^) 안에 넣어 둬요. 작업 표시줄로 끌어내면 항상 보여요.
-- 값이 안 나오고 "한 번 열면 다시 보여요"라고 뜨면, 로그인이 만료된 거예요. `claude`나 `codex`를 한 번 실행하면 돼요.
+- 링은 작업 표시줄에 늘 보이게 스스로 고정돼요. 숨기고 싶으면 작업 표시줄 설정에서 끄면 그대로 둬요.
+- Claude가 로그인돼 있지 않으면 카드의 Claude 줄을 누르세요. 로그인 창이 뜨고 브라우저에서 허용하면 끝나요. 토큰이 만료되면 앱이 `claude -p /usage`(모델을 부르지 않는 명령)를 몰래 실행해 새로 고쳐요.
+- Codex에서 "한 번 열면 다시 보여요"가 뜨면 `codex`를 한 번 실행하면 돼요.
 - 설치 위치: `%LOCALAPPDATA%\Programs\ai-usage\ai-usage.exe`. 지우려면 메뉴에서 종료한 뒤 그 폴더를 지우면 돼요.
 - 서명되지 않은 앱이라 백신이 처음에 확인을 요청할 수 있어요.
 - 직접 받으려면 [Releases](../../releases)에서 `windows-v`로 시작하는 버전의 `ai-usage-windows-x64.exe`(ARM PC는 `-arm64.exe`)를 받아 실행하면 돼요.

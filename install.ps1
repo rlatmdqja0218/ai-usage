@@ -50,6 +50,6 @@ if ($env:CODEX_HOME) { $codex = Join-Path $env:CODEX_HOME 'auth.json' }
 
 Write-Host "ai-usage: installed to $exe and started."
 if (-not (Test-Path $claude) -and -not (Test-Path $codex)) {
-    Write-Host "ai-usage: sign in to Claude Code (claude) or Codex (codex) first; usage appears after that."
+    Write-Host "ai-usage: for Claude, click the Claude line in the usage card to sign in. For ChatGPT, sign in to Codex (codex)."
 }
-Write-Host "ai-usage: on Windows 11 new tray icons start in the hidden area (^). Drag them onto the taskbar to keep them visible."
+Write-Host "ai-usage: the rings pin themselves to the taskbar, next to the clock."
