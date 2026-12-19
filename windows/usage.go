@@ -1,6 +1,6 @@
 // 사용량 (Windows) — 데이터: Claude Code·Codex CLI가 저장해 둔 로그인 정보로 사용량을 직접 물어봄.
 // 맥판은 CodexBar를 거치지만 윈도우에는 CodexBar가 없어서, CodexBar가 쓰는 것과 같은 공식 주소를 씀.
-// 토큰은 읽기만 하고 새로 고치거나 파일에 쓰지 않음 (새로 고침은 각 CLI가 맡음).
+// 토큰은 읽기만 하고 파일에 쓰지 않음. Claude 토큰이 만료되면 Claude Code CLI를 조용히 불러 새로 고치게 함.
 package main
 
 import (
@@ -150,7 +150,21 @@ func parseClaude(b []byte) ([]Win, error) {
 	return wins, nil
 }
 
+// 만료된 토큰을 Claude Code CLI가 새로 고치게 함 (윈도우판에서 채움). 성공하면 true.
+var renewClaude = func() bool { return false }
+
 func fetchClaude() (Usage, error) {
+	u, err := fetchClaudeOnce()
+	var le loginErr
+	if errors.As(err, &le) && string(le) == claudeExpired && renewClaude() {
+		return fetchClaudeOnce()
+	}
+	return u, err
+}
+
+const claudeExpired = "만료됐어요 · 눌러서 다시 로그인"
+
+func fetchClaudeOnce() (Usage, error) {
 	b, err := os.ReadFile(filepath.Join(claudeDir(), ".credentials.json"))
 	if err != nil {
 		return Usage{}, loginErr("여기를 눌러 로그인하면 보여요")
@@ -166,7 +180,7 @@ func fetchClaude() (Usage, error) {
 		return Usage{}, loginErr("여기를 눌러 로그인하면 보여요")
 	}
 	if c.O.Expires > 0 && time.UnixMilli(c.O.Expires).Before(time.Now()) {
-		return Usage{}, loginErr("만료됐어요 · 눌러서 다시 로그인")
+		return Usage{}, loginErr(claudeExpired)
 	}
 	var raw json.RawMessage
 	code, err := getJSON("https://api.anthropic.com/api/oauth/usage", map[string]string{
@@ -176,7 +190,7 @@ func fetchClaude() (Usage, error) {
 		"User-Agent":     "claude-code/2.1.0",
 	}, &raw)
 	if code == 401 || code == 403 {
-		return Usage{}, loginErr("만료됐어요 · 눌러서 다시 로그인")
+		return Usage{}, loginErr(claudeExpired)
 	}
 	if code == 429 {
 		return Usage{}, userErr("잠시 뒤에 다시 확인할게요")

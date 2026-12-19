@@ -446,15 +446,47 @@ func command(c int) {
 }
 
 // Claude Code CLI의 로그인을 새 창에서 띄움 (브라우저에서 허용하면 끝). 창이 닫히면 바로 새로고침.
+func claudeCLI() string {
+	if p, err := exec.LookPath("claude"); err == nil {
+		return p
+	}
+	p := filepath.Join(home(), ".local", "bin", "claude.exe") // 기본 설치 위치 (PATH가 안 잡힌 경우)
+	if _, err := os.Stat(p); err != nil {
+		return ""
+	}
+	return p
+}
+
+// "/usage"는 모델을 부르지 않는 로컬 명령이라 사용량을 쓰지 않음. CLI가 실행되며 만료된 토큰을 새로 고침.
+func init() {
+	renewClaude = func() bool {
+		cli := claudeCLI()
+		if cli == "" {
+			return false
+		}
+		c := exec.Command(cli, "-p", "/usage")
+		c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000 /* CREATE_NO_WINDOW */}
+		if c.Start() != nil {
+			return false
+		}
+		done := make(chan error, 1)
+		go func() { done <- c.Wait() }()
+		select {
+		case err := <-done:
+			return err == nil
+		case <-time.After(60 * time.Second):
+			c.Process.Kill()
+			return false
+		}
+	}
+}
+
 func login(id string) {
 	if id != "claude" {
 		return
 	}
-	cli, err := exec.LookPath("claude")
-	if err != nil {
-		cli = filepath.Join(home(), ".local", "bin", "claude.exe") // 기본 설치 위치 (PATH가 안 잡힌 경우)
-	}
-	if _, err := os.Stat(cli); err != nil {
+	cli := claudeCLI()
+	if cli == "" {
 		DATA[id] = Usage{Err: "Claude Code를 설치하면 보여요"}
 		updateIcons()
 		return
