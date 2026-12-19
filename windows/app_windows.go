@@ -22,6 +22,7 @@ const (
 
 	timerRefresh = 1
 	timerSweep   = 2
+	timerPin     = 3
 
 	cmdQuit    = 100
 	cmdRefresh = 101
@@ -305,6 +306,7 @@ func updateIcons() {
 			n.Version = 4
 			pShellNotifyIconW.Call(NIM_SETVERSION, ptr(&n))
 			shown[p.ID] = true
+			pSetTimer.Call(mainWnd, timerPin, 2000, 0)
 		}
 		if old := icons[p.ID]; old != 0 {
 			pDestroyIcon.Call(old)
@@ -316,6 +318,20 @@ func updateIcons() {
 			n := nid(p.ID)
 			pShellNotifyIconW.Call(NIM_DELETE, ptr(&n))
 			shown[p.ID] = false
+		}
+	}
+}
+
+// 윈도우 11은 새 알림 아이콘을 ^ 안에 숨김. 맥 메뉴 막대처럼 늘 보이게 작업 표시줄로 꺼냄.
+// 값이 이미 있으면(사용자가 숨기기로 고름) 건드리지 않음.
+// shortcut: 문서화되지 않은 NotifyIconSettings\IsPromoted 키를 씀, 윈도우가 막으면 안내 문구로 바꿀 것.
+func pinIcons() {
+	const k = `Control Panel\NotifyIconSettings`
+	me := exePath()
+	for _, s := range regSubkeys(k) {
+		p := k + `\` + s
+		if strings.EqualFold(regGetString(p, "ExecutablePath"), me) && !regHas(p, "IsPromoted") {
+			regSetDword(p, "IsPromoted", 1)
 		}
 	}
 }
@@ -663,6 +679,9 @@ func wndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 				pKillTimer.Call(mainWnd, timerSweep)
 			}
 			updateIcons()
+		case timerPin: // 윈도우가 아이콘 항목을 만든 뒤에 꺼냄
+			pKillTimer.Call(mainWnd, timerPin)
+			pinIcons()
 		}
 		return 0
 	case msg == WM_SETTINGCHANGE, msg == WM_DISPLAYCHANGE, msg == WM_DPICHANGED:

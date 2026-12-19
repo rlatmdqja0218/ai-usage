@@ -73,6 +73,7 @@ var (
 	pRegQueryValueExW    = advapi32.NewProc("RegQueryValueExW")
 	pRegDeleteValueW     = advapi32.NewProc("RegDeleteValueW")
 	pRegCloseKey         = advapi32.NewProc("RegCloseKey")
+	pRegEnumKeyExW       = advapi32.NewProc("RegEnumKeyExW")
 	pDwmSetWindowAttrib  = dwmapi.NewProc("DwmSetWindowAttribute")
 	pGetDpiForMonitor    = shcore.NewProc("GetDpiForMonitor")
 )
@@ -312,6 +313,38 @@ func regHas(path, name string) bool {
 	defer pRegCloseKey.Call(k)
 	r, _, _ := pRegQueryValueExW.Call(k, uintptr(unsafe.Pointer(u16(name))), 0, 0, 0, 0)
 	return r == 0
+}
+
+func regGetString(path, name string) string {
+	k := regOpen(path, KEY_READ)
+	if k == 0 {
+		return ""
+	}
+	defer pRegCloseKey.Call(k)
+	buf := make([]uint16, 1024)
+	n := uint32(len(buf) * 2)
+	if r, _, _ := pRegQueryValueExW.Call(k, uintptr(unsafe.Pointer(u16(name))), 0, 0, uintptr(unsafe.Pointer(&buf[0])), ptr(&n)); r != 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf)
+}
+
+// 하위 키 이름들
+func regSubkeys(path string) []string {
+	k := regOpen(path, KEY_READ)
+	if k == 0 {
+		return nil
+	}
+	defer pRegCloseKey.Call(k)
+	var out []string
+	for i := uintptr(0); ; i++ {
+		buf := make([]uint16, 256)
+		n := uint32(len(buf))
+		if r, _, _ := pRegEnumKeyExW.Call(k, i, uintptr(unsafe.Pointer(&buf[0])), ptr(&n), 0, 0, 0, 0); r != 0 {
+			return out
+		}
+		out = append(out, syscall.UTF16ToString(buf[:n]))
+	}
 }
 
 func regSetString(path, name, val string) {
